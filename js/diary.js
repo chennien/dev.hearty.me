@@ -622,7 +622,7 @@ function hj_rmenu_toggle(e, o, $l){
 		$r.css({
 			top: Math.min(e.clientY, $l.height()-$r.height()-30)+"px", 
 			left: Math.min(e.clientX, $l.width()-$r.width()-30)+"px"
-		}).show();
+		}).finish().show(); // finish()：避免淡出未完成時 show()，淡出結束後又被隱藏
 	}
 	else{
 		$r.fadeOut("slow");
@@ -1371,8 +1371,9 @@ function catalog_search_toggle(o){
 		case "toggle":
 			var $c = $(".catalog"), 
 				$b = $c.find(".btn_search");
-			$c.find(".diaries").slideUp(50, function(){
-				$(this).html($("<div>", {class: "catalog_loading"})).slideDown("slow");
+			// 立即放入讀取中圖示（原 slideUp callback 可能晚於查詢結果才執行，蓋掉已載入的目錄）
+			$c.find(".diaries").html($("<div>", {class: "catalog_loading"})).each(function(){
+				this.animate?.([{opacity: 0}, {opacity: 1}], {duration: 400, easing: "ease-out"});
 			});
 
 			// 圖示切換
@@ -2399,7 +2400,7 @@ function sticker__edit_mode(bundle_id, asset_id, on, scrollintoview){
 
 	// 手機：剪下時隱藏日記上方並捲至貼紙，黏貼後還原
 	if(touch_device){
-		$p.find("header,.frame").toggle(!on);
+		$p.find("header,.frame").finish().toggle(!on); // finish()：避免編輯區放大的 slideUp 未完成時還原，結束後又被隱藏
 		if(on){
 			$p.css({"border-top": "none"}).get(0)?.scroll({
 				top: Math.floor($a.get(0).offsetTop-$p.height()/4), 
@@ -3670,14 +3671,15 @@ function post_query(post_id, via_backbtn){
 			$page.children(".prologue").hide();
 			$page.children(".diary").removeAttr("data-hidden");
 
-			$subject.add($editable).hide();
-			$subject.slideDown("fast", function(){
-				$editable.slideDown("fast", function(){
-					$(this).add($subject).show();
-				});
+			// 換篇動畫：以 Web Animations API 呈現，不寫入 display/opacity，
+			// 被打斷或重複觸發也不會停在隱藏狀態（原 jQuery slideDown/fadeTo 偶發導致內容不顯示）
+			$subject.add($editable).css({display: ""}); // 清除殘留的 display:none
+			[$subject, $editable, $page.find(".frame")].forEach(function($e, i){
+				$e.get(0)?.animate?.([
+					{opacity: 0, transform: "translateY(-0.4em)"},
+					{opacity: 1, transform: "none"}
+				], {duration: 360, delay: i*80, easing: "ease-out", fill: "backwards"});
 			});
-
-			$(".bk-page .frame").fadeTo("normal", 0).fadeTo("slow", 1);
 
 			var post = r["Values"], 
 				post_writer = post["writer"]["username"] || hj_writer, 
@@ -4550,6 +4552,7 @@ function screenlock(action, para){
 	switch(action){
 		// 顯示
 		case true:
+			$sl.finish(); // 淡出中 is(":hidden") 仍為 false，先結束動畫再判斷
 			if($sl.is(":hidden")){
 				$(".menu,.catalog[data-mobile],.stickerbook").each(function(){
 					nav_toggle($(this), false);
@@ -4562,6 +4565,7 @@ function screenlock(action, para){
 
 		// 隱藏
 		case false:
+			$sl.finish();
 			if($sl.is(":visible")){
 				$sl.fadeOut("normal");
 				open_book(true);
