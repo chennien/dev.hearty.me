@@ -4544,11 +4544,41 @@ function applock_suggest(){
 	});
 }
 
+// 螢幕鎖 Pin 碼跟著帳號 (雲端 hearty_users.pincode)，Cookie hearty_screenlock 只是這台裝置的快取 (SHA256)
+// 查詢雲端 Pin 碼並同步 Cookie；一定 resolve {online, pin}，pin 為 SHA256 (沒有 Pin 碼時為 "")
+// 查詢失敗、離線：online 為 false，pin 改用 Cookie (與頁面載入時相同，只有會員才使用 Cookie)
+function screenlock_lookup(){
+	return new Promise(function(resolve){
+		let offline = function(){
+			resolve({online: false, pin: hj_membership()[0] ? getcookie("hearty_screenlock") : ""});
+		};
+		hj_update({action: "screenlock_lookup"}).then(function(r){
+			if(r?.["Status"]!=1) return offline();
+			let pin = r["Values"]["pincode"] ? sha_256(r["Values"]["pincode"]) : "";
+			setcookie("hearty_screenlock", pin, pin ? 365 : 1);
+			resolve({online: true, pin: pin});
+		}, offline);
+	});
+}
+
+// 頁面上的 Pin 碼：$sl.data("pincode") (SHA256，向下相容明碼)；設置中第一次輸入的 Pin 碼暫存在 $sl.data("pincode_setup")
 function screenlock(action, para){
-	var $sl = $(".screenlock"), 
+	let $sl = $(".screenlock"), 
 		pincode = $sl.data("pincode"), 
 		$pin = $sl.find(".pin"), 
-		isset = !(pincode==null);
+		isset = pincode!=null, 
+		// 這台裝置不再使用 Pin 碼：清掉頁面與 Cookie，收起鎖定畫面
+		clear = function(){
+			screenlock(false);
+			setcookie("hearty_screenlock", "", 1);
+			$sl.data({pincode: null});
+			$pin.attr({title: "🔒 "+_h("e-pincode-0")});
+		}, 
+		// 以 Pin 碼鎖定 (pin：SHA256)
+		lock = function(pin){
+			screenlock("set", pin);
+			screenlock(true);
+		};
 
 	switch(action){
 		// 顯示
@@ -4576,68 +4606,56 @@ function screenlock(action, para){
 
 		case "status":
 			return isset && hj_membership()[0];
-		break;
 
-		// 頁面載入：App 鎖已開啟就不使用 Pin 碼
+		// 頁面載入 (para：PHP 帶入的雲端 Pin 碼)：App 鎖已開啟就不載入 Pin 碼 (之後停用 App 鎖，按「鎖」時 activate 會再向雲端查詢)
 		case "initialize":
 			applock_status().then(function(r){
 				if(!r?.enabled) screenlock("initialize_pin", para);
 			});
 		break;
 
-		case "initialize_pin":
-			var c = getcookie("hearty_screenlock");
-			// 明碼改 SHA256 Hash (2024/11 後刪除)
-			if(c.length==4){
-				c = sha_256(c);
-				setcookie("hearty_screenlock", c, 365);
-			}
-			// (2024/11 後刪除)
-
-			if(!!c && hj_membership()[0]){ // 暫存的 Cookie
-				screenlock("set", c);
-				screenlock(true);
-			}
-			else if(!!para){ // 向 Server 再次確認 (預防頁面快取咬住)
-				hj_update({
-					action: "screenlock_lookup"
-				}).then(function(r){
-					if(r["Status"]==1){
-						para = r["Values"]["pincode"];
-						if(para!==""){
-							screenlock("set", para);
-							screenlock(true);
-						}
-					}
-				}).fail(function(){
-					screenlock("set", para);
-					screenlock(true);
-				});
-			}
+		case "initialize_pin": {
+			let c = hj_membership()[0] ? getcookie("hearty_screenlock") : "";
+			// 有 Cookie：立即鎖定，不等網路
+			if(c) lock(c);
+			// 沒有 Cookie、頁面載入時帳號也沒有 Pin 碼：不查詢 (多數用戶沒有 Pin 碼)
+			else if(!para) break;
+			// 以雲端為準：預防頁面快取咬住、其他裝置變更或移除 Pin 碼
+			screenlock_lookup().then(function(r){
+				if(r.online){
+					// 已用 Cookie 鎖定：只更新 Pin 碼，不重新顯示 (用戶可能已在查詢回來前解鎖)
+					if(r.pin) c ? screenlock("set", r.pin) : lock(r.pin);
+					else if(c) clear();
+				}
+				// 離線、沒有 Cookie：用頁面載入時的 Pin 碼
+				else if(!c) lock(para);
+			});
+		}
 		break;
 
-		// 選單「鎖」：App 鎖已開啟就立即鎖定；未開啟、沒有 Pin 碼就先詢問是否改用 App 鎖，按「否」照舊設置 Pin 碼
-		// (開啟 App 鎖時可能已移除 Pin 碼，停用 App 鎖後仍要能重新設置)；其他照舊使用 Pin 碼
+		// 選單「鎖」：App 鎖已開啟就立即鎖定；頁面上已有 Pin 碼就鎖定
+		// 頁面上沒有 Pin 碼 (頁面載入時 App 鎖開著而沒載入、其他裝置剛設定) 先向雲端查詢，有就直接鎖定，不可請用戶重設而蓋掉帳號的 Pin 碼；
+		// 帳號沒有 Pin 碼才詢問設置：可使用 App 鎖的裝置先詢問改用 App 鎖，按「否」再詢問設置 Pin 碼
 		case "activate":
 			applock_status().then(function(r){
-				if(r?.enabled) applock_native("lock");
-				else if(r?.available && !isset) applock_offer("e-lock-8", r, function(){
-					screenlock("activate_pin");
+				if(r?.enabled) return applock_native("lock");
+				if(isset) return screenlock(true);
+				screenlock_lookup().then(function(l){
+					if(l.pin) lock(l.pin);
+					else if(r?.available) applock_offer("e-lock-8", r, function(){
+						screenlock("setup_confirm");
+					});
+					else screenlock("setup_confirm");
 				});
-				else screenlock("activate_pin");
 			});
 		break;
 
-		case "activate_pin":
-			if(isset){
-				screenlock(true);
-			}
-			else if(!isset){
-				alertify.set({labels: {ok: '<i class="fas fa-lock"></i> '+_h("e-lock-1"), cancel: _h("e-no-0")}, buttonReverse: false});
-				alertify.confirm('<i class="fal fa-lock"></i> '+_h("e-lock-0"), function(e){
-					if(e) screenlock(true);
-				});
-			}
+		// 詢問設置 Pin 碼：顯示鎖定畫面，輸入兩次後設置 (見 default)
+		case "setup_confirm":
+			alertify.set({labels: {ok: '<i class="fas fa-lock"></i> '+_h("e-lock-1"), cancel: _h("e-no-0")}, buttonReverse: false});
+			alertify.confirm('<i class="fal fa-lock"></i> '+_h("e-lock-0"), function(e){
+				if(e) screenlock(true);
+			});
 		break;
 
 		// 參數設置
@@ -4645,42 +4663,41 @@ function screenlock(action, para){
 			$sl.data({pincode: para || sha_256("0000")});
 		break;
 
-		// 取消設置
+		// 鎖定畫面的「停用螢幕鎖」：輸入 Pin 碼或溫度帳號密碼後停用；設置中則取消設置
 		case "unset":
 			if(isset){
 				alertify.set({labels: {ok: '<i class="fas fa-cut"></i> '+_h("e-lock-2"), cancel: _h("e-no-0")}, buttonReverse: false});
 				alertify.prompt('<i class="fal fa-lock-open"></i> '+_h("e-pincode-2"), function(e, entered_pincode){
-					if(e){
-						if(
-							sha_256(entered_pincode)==pincode || 
-							entered_pincode==pincode
-							){
-							screenlock("disable");
-						}
-						else{
-							hj_update({
-								action: "screenlock_unset", 
-								password: entered_pincode
-							}).then(function(r){
-								switch(r["Status"]){
-									case 0:
-										alertify.set({labels: {ok: '<i class="fas fa-hand-point-right"></i> '+_h("e-retry"), cancel: _h("e-lock-4")}, buttonReverse: false});
-										alertify.confirm('<i class="fal fa-flushed"></i> '+_h("e-pincode-4"), function(e){
-											if(e)
-												screenlock("unset");
-											else
-												msg('<i class="fal fa-info-circle"></i> '+_h("e-lock-5"), '<i class="fas fa-check-circle"></i> '+_h("e-ok-0"), function(){
-														signout();
-												});
-										});
-									break;
+					if(!e) return;
+					if(
+						sha_256(entered_pincode)==pincode || 
+						entered_pincode==pincode
+						){
+						screenlock("disable");
+					}
+					else{
+						hj_update({
+							action: "screenlock_unset", 
+							password: entered_pincode
+						}).then(function(r){
+							switch(r["Status"]){
+								case 0:
+									alertify.set({labels: {ok: '<i class="fas fa-hand-point-right"></i> '+_h("e-retry"), cancel: _h("e-lock-4")}, buttonReverse: false});
+									alertify.confirm('<i class="fal fa-flushed"></i> '+_h("e-pincode-4"), function(e){
+										if(e)
+											screenlock("unset");
+										else
+											msg('<i class="fal fa-info-circle"></i> '+_h("e-lock-5"), '<i class="fas fa-check-circle"></i> '+_h("e-ok-0"), function(){
+													signout();
+											});
+									});
+								break;
 
-									case 1:
-										screenlock("disable");
-									break;
-								}
-							});
-						}
+								case 1:
+									screenlock("disable");
+								break;
+							}
+						});
 					}
 				});
 
@@ -4696,17 +4713,15 @@ function screenlock(action, para){
 			}
 			else{
 				screenlock(false);
-				$sl.removeAttr("pincode");
-				// $pin.attr({title: "🔒 請輸入 Pin 碼"});
+				$sl.removeData("pincode_setup");
+				$pin.attr({title: "🔒 "+_h("e-pincode-0")});
 			}
 		break;
 
+		// 停用 (清除雲端 Pin 碼)
 		case "disable":
 			hj_update({action: "screenlock_setup", pincode: ""});
-			screenlock(false);
-			setcookie("hearty_screenlock", "", 1);
-			$sl.data({pincode: null});
-			$pin.attr({title: "🔒 "+_h("e-pincode-0")});
+			clear();
 			alertify.error('<i class="far fa-lock-open"></i> '+_h("e-lock-3"));
 
 			ga_evt_push("Screenlock", {
@@ -4716,14 +4731,13 @@ function screenlock(action, para){
 		break;
 
 		// 指針右移
-		case "next":
-			var $e = para[0], 
-				val = para[1];
+		case "next": {
+			let [$e, val] = para;
 			if(isNaN(val)){
 				$e.val(""); alert("🔒 "+_h("e-pincode-6"));
 			}
 			else if(val.length>0){
-				var $n = $e.nextAll("input:first");
+				let $n = $e.nextAll("input:first");
 				if($n.length>0){
 					$n[0]?.focus();
 				}
@@ -4732,11 +4746,12 @@ function screenlock(action, para){
 					$e[0]?.blur();
 				}
 			}
+		}
 		break;
 
 		// 解鎖 & 新設置
-		default:
-			var pin = "";
+		default: {
+			let pin = "";
 			$sl.find("input").each(function(){pin+=$(this).val()}).val("");
 
 			// 解鎖
@@ -4751,49 +4766,45 @@ function screenlock(action, para){
 					return;
 				}
 				// 不正確
-				else{
-					$pin.attr({title: "🔒 "+_h("e-pincode-3")});
-					shake($pin);
-					hj_vibrate(30);
-				}
+				$pin.attr({title: "🔒 "+_h("e-pincode-3")});
+				shake($pin);
+				hj_vibrate(30);
 			}
-			// 新設置
+			// 新設置：第一次輸入
+			else if($sl.data("pincode_setup")==null){
+				$sl.data({pincode_setup: pin});
+				$pin.attr({title: "🔒 "+_h("e-pincode-1")});
+			}
+			// 新設置：兩次一致
+			else if(pin==$sl.data("pincode_setup")){
+				hj_update({
+					action: "screenlock_setup", 
+					pincode: pin
+				});
+
+				let pin_hashed = sha_256(pin);
+				setcookie("hearty_screenlock", pin_hashed, 365);
+				$sl.data({pincode: pin_hashed}).removeData("pincode_setup");
+				$pin.attr({title: "🔒 "+_h("e-pincode-0")});
+				screenlock(false);
+				alert("🔒 "+_h("e-pincode-7", {
+					$pin: pin
+				}));
+
+				ga_evt_push("Screenlock", {
+					event_category: "Screenlock", 
+					event_label: "Setup"
+				});
+			}
+			// Pin 碼兩次不一致
 			else{
-				if($sl.attr("pincode")==null){
-					$sl.attr({pincode: pin});
-					$pin.attr({title: "🔒 "+_h("e-pincode-1")});
-				}
-				else{
-					if(pin==$sl.attr("pincode")){
-						hj_update({
-							action: "screenlock_setup", 
-							pincode: pin
-						});
-
-						var pin_hashed = sha_256(pin);
-						setcookie("hearty_screenlock", pin_hashed, 365);
-						$sl.data({pincode: pin_hashed}).attr({pincode: null});
-						$pin.attr({title: _h("e-pincode-0")});
-						screenlock(false);
-						alert("🔒 "+_h("e-pincode-7", {
-							$pin: pin
-						}));
-
-						ga_evt_push("Screenlock", {
-							event_category: "Screenlock", 
-							event_label: "Setup"
-						});
-					}
-					// Pin 碼兩次不正確
-					else{
-						$sl.attr({pincode: null});
-						$pin.attr({title: "🔒 "+_h("e-pincode-5")});
-						shake($pin);
-						hj_vibrate(30);
-					}
-				}
+				$sl.removeData("pincode_setup");
+				$pin.attr({title: "🔒 "+_h("e-pincode-5")});
+				shake($pin);
+				hj_vibrate(30);
 			}
 			$sl.find("input:first")[0]?.focus();
+		}
 	}
 }
 
