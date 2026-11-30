@@ -4517,11 +4517,12 @@ function sha_256(a){
 
 // App 鎖 (hj_AppLockInterface，橋接在 common.js) 已開啟的裝置不使用 Pin 碼螢幕鎖：每台裝置只會出現一道鎖
 // 設定入口只在帳號頁，這裡只負責鎖定與導去設定；applock_status 回 null (沒有 App 鎖、查詢失敗) 一律照舊使用 Pin 碼
-// 詢問是否前往帳號頁開啟 App 鎖 (e-lock-6：Pin 碼解鎖後；e-lock-8：沒有 Pin 碼時按「鎖」)
-function applock_offer(key, r){
+// 詢問是否前往帳號頁開啟 App 鎖 (e-lock-6：Pin 碼解鎖後；e-lock-8：沒有 Pin 碼時按「鎖」)；on_cancel：按「否」時呼叫 (選填)
+function applock_offer(key, r, on_cancel){
 	alertify.set({labels: {ok: '<i class="fas fa-fingerprint"></i> '+_h("e-lock-7"), cancel: _h("e-no-0")}, buttonReverse: false});
 	alertify.confirm('<i class="fal fa-lock"></i> '+_h(key, {"%t": applock_type_name(r)}), function(e){
 		if(e) open_url("/account?applock=1");
+		else on_cancel?.();
 	});
 }
 // 在 App 中以 Pin 碼解鎖後，提示一次改用 App 鎖
@@ -4615,11 +4616,14 @@ function screenlock(action, para){
 			}
 		break;
 
-		// 選單「鎖」：App 鎖已開啟就立即鎖定；未開啟、沒有 Pin 碼就導去帳號頁開啟 App 鎖 (取代設定 Pin 碼)；其他照舊使用 Pin 碼
+		// 選單「鎖」：App 鎖已開啟就立即鎖定；未開啟、沒有 Pin 碼就先詢問是否改用 App 鎖，按「否」照舊設置 Pin 碼
+		// (開啟 App 鎖時可能已移除 Pin 碼，停用 App 鎖後仍要能重新設置)；其他照舊使用 Pin 碼
 		case "activate":
 			applock_status().then(function(r){
 				if(r?.enabled) applock_native("lock");
-				else if(r?.available && !isset) applock_offer("e-lock-8", r);
+				else if(r?.available && !isset) applock_offer("e-lock-8", r, function(){
+					screenlock("activate_pin");
+				});
 				else screenlock("activate_pin");
 			});
 		break;
