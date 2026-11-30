@@ -1157,77 +1157,28 @@ function hj_preview(o, url){
 
 // Passkey 管理 (plans/passkey-web.md)：查看、新增、改名、刪除
 var passkey_data = {};
-// App 生物辨識鎖：App 注入 hj_AppLockInterface 才顯示 #applock 列 (舊版 App、網頁、macOS App 不顯示)
-// 送出 {command:"status"|"enable"|"disable", callbackId}
-// 回覆 {callbackId, ok, enabled, available, type:"faceID"|"touchID"|"opticID"|"biometric"|"passcode"|"none", error?}
-// - Android：postMessage 須傳字串，回覆經 hj_AppLockInterface.onmessage
-// - iOS：WKScriptMessageHandlerWithReply，postMessage 回傳 Promise
+// App 生物辨識鎖：App 注入 hj_AppLockInterface 且支援 canLock 才顯示 #applock 列 (舊版 App、網頁、macOS App 不顯示)
+// 橋接 (applock_native / applock_status) 在 common.js；設定入口只在此 (日記頁只負責鎖定，需要設定時以 ?applock=1 導來)
 // 設定以 App 為準 (屬於這台裝置)，不存網頁端
-function applock_bridge(){
-	let a = window.hj_AppLockInterface;
-	if(a && typeof a.postMessage=="function") return a;
-	return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hj_AppLockInterface) || null;
-}
-var applock_callbacks = {};
-function applock_native(command){
-	return new Promise(function(resolve){
-		let id = "al"+Date.now()+Math.random().toString(36).slice(2),
-			a = applock_bridge();
-		applock_callbacks[id] = function(r){
-			delete applock_callbacks[id];
-			try{
-				if(typeof r=="string") r = JSON.parse(r);
-			}
-			catch(e){
-				r = null;
-			}
-			resolve(r || {ok: false, error: "NotAllowedError"});
-		};
-		try{
-			let msg = {command: command, callbackId: id};
-			// Android
-			if(a===window.hj_AppLockInterface){
-				a.onmessage = function(e){
-					let r;
-					try{
-						r = JSON.parse(e.data);
-					}
-					catch(err){
-						return;
-					}
-					if(r && r.callbackId && applock_callbacks[r.callbackId]) applock_callbacks[r.callbackId](r);
-				};
-				a.postMessage(JSON.stringify(msg));
-			}
-			// iOS
-			else{
-				let p = a.postMessage(msg);
-				if(p && typeof p.then=="function") p.then(function(r){
-					if(applock_callbacks[id]) applock_callbacks[id](r);
-				}, function(){
-					if(applock_callbacks[id]) applock_callbacks[id]({ok: false, error: "NotAllowedError"});
-				});
-			}
-		}
-		catch(e){
-			if(applock_callbacks[id]) applock_callbacks[id]({ok: false, error: "NotAllowedError"});
-		}
-	});
-}
 function applock_init(){
-	if(!applock_bridge()) return;
-	applock_native("status").then(function(r){
-		// 裝置未設定螢幕鎖定、也未開啟：不顯示
-		if(!r.ok || !(r.available || r.enabled)) return;
+	applock_status().then(function(r){
+		// 沒有 App 鎖、裝置未設定螢幕鎖定、也未開啟：不顯示
+		if(!(r?.available || r?.enabled)) return;
 		applock_render(r);
-		$("#applock").show();
+		let $a = $("#applock").show();
+		// 從日記頁導來：捲到此列並閃一下
+		if(getUrlPara("applock")){
+			$("html,body").animate({scrollTop: Math.max(0, $a.offset().top-120)}, 400, function(){
+				$a.fadeTo(200, .3).fadeTo(200, 1).fadeTo(200, .3).fadeTo(200, 1);
+			});
+		}
 	});
 }
 	// 勾選狀態一律以 App 回覆為準；說明文字依解鎖方式 (Face ID、Touch ID、指紋或臉部、裝置密碼)
 	function applock_render(r){
-		let type = {faceID: 5, touchID: 6, opticID: 7, biometric: 8, passcode: 9}[r.type];
+		let t = applock_type_name(r);
 		$("#applock_on").prop("checked", !!r.enabled);
-		$("[data-applock-label]").text(type ? _h("a-applock-1", {"%t": _h("a-applock-"+type)}) : _h("a-applock-0"));
+		$("[data-applock-label]").text(t ? _h("a-applock-1", {"%t": t}) : _h("a-applock-0"));
 	}
 // 勾選：App 先驗證，通過才開啟；取消勾選：直接關閉
 function applock_edit(el){
@@ -1242,6 +1193,7 @@ function applock_edit(el){
 		if(r.ok){
 			ga_profile("AppLock");
 			alertify.success('<i class="far fa-'+(r.enabled ? "lock" : "lock-open")+'"></i> '+_h("a-applock-"+(r.enabled ? 2 : 3)));
+			applock_pincode_check(r.enabled);
 		}
 		else if(r.error=="NotAvailable") msg('<i class="far fa-info-circle"></i> '+_h("a-applock-4"));
 		// 取消 (Cancelled) 不提示，勾選已回復
@@ -1250,6 +1202,31 @@ function applock_edit(el){
 		applock_edit.busy = false;
 	});
 }
+	// 帳號仍有螢幕鎖 Pin 碼 (跟著帳號走，網頁與其他裝置都會上鎖)：
+	// 開啟後詢問是否一併移除；關閉後提示這台裝置的日記頁將改回使用 Pin 碼
+	function applock_pincode_check(enabled){
+		hj_update({action: "screenlock_lookup"}).then(function(r){
+			if(r["Status"]!=1 || !r["Values"]["pincode"]) return;
+			if(enabled){
+				alertify.set({labels: {ok: '<i class="fas fa-cut"></i> '+_h("a-applock-11"), cancel: _h("e-no-0")}, buttonReverse: false});
+				alertify.confirm('<i class="fal fa-lock"></i> '+_h("a-applock-10"), function(e){
+					if(!e) return;
+					hj_update({action: "screenlock_setup", pincode: ""}).then(function(r){
+						if(r["Status"]!=1) return msg();
+						setcookie("hearty_screenlock", "", 1);
+						alertify.error('<i class="far fa-lock-open"></i> '+_h("e-lock-3"));
+						ga_evt_push("Screenlock", {
+							event_category: "Screenlock", 
+							event_label: "Clear"
+						});
+					});
+				});
+			}
+			else{
+				msg('<i class="far fa-info-circle"></i> '+_h("a-applock-12"));
+			}
+		});
+	}
 
 function passkey_init(){
 	if(!window.passkey_enabled) return;

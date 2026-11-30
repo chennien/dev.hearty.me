@@ -4513,6 +4513,34 @@ function sha_256(a){
 	return sha256((a||"").toString());
 }
 
+// App 鎖 (hj_AppLockInterface，橋接在 common.js) 已開啟的裝置不使用 Pin 碼螢幕鎖：每台裝置只會出現一道鎖
+// 設定入口只在帳號頁，這裡只負責鎖定與導去設定；applock_status 回 null (沒有 App 鎖、查詢失敗) 一律照舊使用 Pin 碼
+// 詢問是否前往帳號頁開啟 App 鎖 (e-lock-6：Pin 碼解鎖後；e-lock-8：沒有 Pin 碼時按「鎖」)
+function applock_offer(key, r){
+	alertify.set({labels: {ok: '<i class="fas fa-fingerprint"></i> '+_h("e-lock-7"), cancel: _h("e-no-0")}, buttonReverse: false});
+	alertify.confirm('<i class="fal fa-lock"></i> '+_h(key, {"%t": applock_type_name(r)}), function(e){
+		if(e) open_url("/account?applock=1");
+	});
+}
+// 在 App 中以 Pin 碼解鎖後，提示一次改用 App 鎖
+function applock_suggest(){
+	let k = "hearty_applock_suggested";
+	try{
+		if(localStorage.getItem(k)) return;
+	}
+	catch(e){
+		return;
+	}
+	applock_status().then(function(r){
+		if(!r?.available || r.enabled) return;
+		try{
+			localStorage.setItem(k, "1");
+		}
+		catch(e){}
+		applock_offer("e-lock-6", r);
+	});
+}
+
 function screenlock(action, para){
 	var $sl = $(".screenlock"), 
 		pincode = $sl.data("pincode"), 
@@ -4545,8 +4573,14 @@ function screenlock(action, para){
 			return isset && hj_membership()[0];
 		break;
 
-		// 頁面載入
+		// 頁面載入：App 鎖已開啟就不使用 Pin 碼
 		case "initialize":
+			applock_status().then(function(r){
+				if(!r?.enabled) screenlock("initialize_pin", para);
+			});
+		break;
+
+		case "initialize_pin":
 			var c = getcookie("hearty_screenlock");
 			// 明碼改 SHA256 Hash (2024/11 後刪除)
 			if(c.length==4){
@@ -4577,8 +4611,16 @@ function screenlock(action, para){
 			}
 		break;
 
-		// 啟動畫面
+		// 選單「鎖」：App 鎖已開啟就立即鎖定；未開啟、沒有 Pin 碼就導去帳號頁開啟 App 鎖 (取代設定 Pin 碼)；其他照舊使用 Pin 碼
 		case "activate":
+			applock_status().then(function(r){
+				if(r?.enabled) applock_native("lock");
+				else if(r?.available && !isset) applock_offer("e-lock-8", r);
+				else screenlock("activate_pin");
+			});
+		break;
+
+		case "activate_pin":
 			if(isset){
 				screenlock(true);
 			}
@@ -4695,8 +4737,9 @@ function screenlock(action, para){
 					sha_256(pin)==pincode || 
 					pin==pincode // 向下相容明碼
 				){
-					screenlock(false); screenlock("activate");
+					screenlock(false);
 					$pin.attr({title: "🔒 "+_h("e-pincode-0")});
+					applock_suggest();
 					return;
 				}
 				// 不正確

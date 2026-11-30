@@ -1375,3 +1375,64 @@ function hj_passkey_signal(method, data){
 	}
 	catch(e){}
 }
+
+// App 生物辨識鎖橋接 (hj_AppLockInterface)：App 注入才有，舊版 App、網頁、macOS App 沒有
+// 送出 {command:"status"|"enable"|"disable"|"lock", callbackId}
+// 回覆 {callbackId, ok, enabled, available, type:"faceID"|"touchID"|"opticID"|"biometric"|"passcode"|"none", canLock?, error?}
+// - Android：postMessage 須傳字串，回覆經 hj_AppLockInterface.onmessage
+// - iOS：WKScriptMessageHandlerWithReply，postMessage 回傳 Promise
+// - canLock：App 支援 lock 指令；沒有此欄位的舊版 App 一律視為沒有 App 鎖 (applock_status 回 null)
+// 設定以 App 為準 (屬於這台裝置)，不存網頁端；設定入口只在帳號頁 (account.js applock_edit)
+function applock_bridge(){
+	return window.hj_AppLockInterface || window.webkit?.messageHandlers?.hj_AppLockInterface;
+}
+var applock_callbacks = {}; // Android onmessage 依 callbackId 找回對應的 Promise
+// 一定會 resolve：沒有橋接、失敗、App 未回覆 (3 秒逾時) 時回 {ok:false, error}
+function applock_native(command){
+	return new Promise(function(resolve){
+		let id = "al"+Date.now()+Math.random().toString(36).slice(2),
+			a = applock_bridge(),
+			done = function(r){
+				if(!applock_callbacks[id]) return;
+				delete applock_callbacks[id];
+				clearTimeout(timer);
+				resolve(r || {ok: false, error: "NotAllowedError"});
+			},
+			timer = setTimeout(function(){
+				done({ok: false, error: "Timeout"});
+			}, command=="enable" ? 120000 : 3000); // enable 須等用戶完成驗證
+		applock_callbacks[id] = done;
+		try{
+			let msg = {command: command, callbackId: id};
+			// Android：傳字串，回覆經 onmessage
+			if(a===window.hj_AppLockInterface){
+				a.onmessage = function(e){
+					try{
+						let r = JSON.parse(e.data);
+						applock_callbacks[r.callbackId]?.(r);
+					}
+					catch(err){}
+				};
+				a.postMessage(JSON.stringify(msg));
+			}
+			// iOS：postMessage 回傳 Promise (沒有橋接時 a 為 undefined，丟出例外)
+			else a.postMessage(msg).then(done, function(){
+				done();
+			});
+		}
+		catch(e){
+			done();
+		}
+	});
+}
+// 目前狀態 (每次重新向 App 查詢，帳號頁變更後回到日記頁也是最新)；沒有橋接、舊版 App (沒有 canLock)、查詢失敗時回 null
+function applock_status(){
+	return applock_native("status").then(function(r){
+		return r.ok && r.canLock ? r : null;
+	});
+}
+// 解鎖方式名稱 (a-applock-5～9)，用於 %t
+function applock_type_name(r){
+	let type = {faceID: 5, touchID: 6, opticID: 7, biometric: 8, passcode: 9}[r.type];
+	return type ? _h("a-applock-"+type) : "";
+}
