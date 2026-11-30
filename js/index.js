@@ -600,10 +600,8 @@ function authbox(on){
 	var $h = $(".home_signin"), 
 		$c = $(".content");
 	if(on){
-		$h.show(); $c.hide();
-		setTimeout(function(){
-			$h.fadeIn();
-		}, 200);
+		// finish()：避免淡出未完成時 show()，淡出結束後又被隱藏（原 setTimeout fadeIn 也會在快速關閉後把登入框再叫出來）
+		$h.finish().show(); $c.hide();
 		ts_init();
 	}
 	else{
@@ -718,7 +716,7 @@ function box(toggle){
 
 			toast(_h("i-box-3"));
 			$a.add($p).attr({onkeypress: "press_enter(event,'signup')"});
-			$sup.show(); $sin.add($res).hide("slide");
+			$sup.finish().show(); $sin.add($res).hide("slide"); // finish()：快速切換時，避免 hide("slide") 未完成就 show()，結束後又被隱藏
 			passkey_conditional(false);
 			password_show(!0);
 			if(!!$p.val().length) password2_show(!0);
@@ -730,7 +728,7 @@ function box(toggle){
 
 			toast(_h("i-box-4"));
 			$a.add($p).attr({onkeypress: "press_enter(event,'signin')"});
-			$sup.add($res).hide("slide"); $sin.show();
+			$sup.add($res).hide("slide"); $sin.finish().show();
 			passkey_conditional(true);
 			password_show(!0); password2_show(!1);
 		break;
@@ -738,7 +736,7 @@ function box(toggle){
 		case "reset":
 			toast(_h("i-box-5"));
 			$a.attr({onkeypress: "press_enter(event,'hj_reset')"});
-			$sup.add($sin).hide("slide"); $res.show();
+			$sup.add($sin).hide("slide"); $res.finish().show();
 			passkey_conditional(false);
 			password_show(!1);
 		break;
@@ -776,7 +774,7 @@ function password_reveal($btn){
 
 function password_show(on, sec){
 	var $e = $("#password"+(sec==null ? "" : "2")).parent().parent();
-	if(on) $e.css({display: "table-row"});
+	if(on) $e.finish().css({display: "table-row"}); // finish()：避免 hide("slide") 未完成時顯示，結束後又被隱藏
 	else $e.hide("slide");
 }
 	function password2_show(on){
@@ -916,7 +914,7 @@ function soundtrack(on){
 
 		default:
 			$("body").css("overflow-y", "auto");
-			$c.show();
+			$c.finish().show(); // finish()：避免淡出未完成時 show()，淡出結束後又被隱藏
 			$t.fadeOut();
 		break;
 	}
