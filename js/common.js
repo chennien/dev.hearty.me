@@ -1220,11 +1220,11 @@ function hj_passkey_bridge(){
 	if(a && typeof a.postMessage=="function") return a;
 	return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hj_PasskeyInterface) || null;
 }
-// 是否可使用 Passkey：手機 App 須 >= PASSKEY_APP_MIN_VERSION；macOS App 暫不支援
+// 是否可使用 Passkey：手機 App 須 >= 2.611.15 (版號格式 2.YMM.DD；2.611.15 起內建 Passkey 橋接)；macOS App 暫不支援
 function hj_passkey_supported(){
 	let app = check_hjapp();
 	if(app=="macOS") return false;
-	if(app && !hj_version_gte(hj_app_version(), window.PASSKEY_APP_MIN_VERSION || "999")) return false;
+	if(app && !hj_version_gte(hj_app_version(), "2.611.15")) return false;
 	return !!hj_passkey_bridge() || !!window.PublicKeyCredential;
 }
 // 支援自動填入 (Conditional UI)：瀏覽器與 App 皆由 isConditionalMediationAvailable() 判斷
