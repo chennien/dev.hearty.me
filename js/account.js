@@ -1245,7 +1245,7 @@ function passkey_init(){
 		}
 
 		list.forEach(function(p){
-			let sync = p.backed_up ? ["fa-cloud", 14] : (p.backup_eligible ? ["fa-cloud-upload-alt", 16] : ["fa-lock", 15]);
+			let sync = p.backed_up ? ["fa-cloud", 13] : (p.backup_eligible ? ["fa-cloud-upload-alt", 15] : ["fa-lock", 14]);
 			$ul.append($("<li>", {"data-passkey-id": p.passkey_id}).append(
 				$("<div>", {class: "passkey_name"}).append(
 					$("<span>", {text: p.name}),
@@ -1255,11 +1255,11 @@ function passkey_init(){
 				$("<div>", {class: "passkey_meta"}).append([
 					p.provider ? $("<span>").append($("<i>", {class: p.provider_icon || "fal fa-key"}), $("<span>", {text: " "+p.provider})) : null,
 					$("<span>").append($("<i>", {class: "far "+sync[0]}), $("<span>", {text: " "+_h("a-passkey-"+sync[1])})),
-					p.current ? $("<span>", {class: "passkey_current", text: _h("a-passkey-17")}) : null
+					p.current ? $("<span>", {class: "passkey_current", text: _h("a-passkey-16")}) : null
 				].filter(Boolean)),
 				$("<div>", {class: "passkey_meta"}).append(
-					$("<span>", {text: _h("a-passkey-18", {$date: date_format(p.created, true)})}),
-					$("<span>", {text: p.last_used ? _h("a-passkey-19", {$date: date_format(p.last_used, true)}) : _h("a-passkey-20")})
+					$("<span>", {text: _h("a-passkey-17", {$date: date_format(p.created, true)})}),
+					$("<span>", {text: p.last_used ? _h("a-passkey-18", {$date: date_format(p.last_used, true)}) : _h("a-passkey-19")})
 				)
 			));
 		});
@@ -1273,46 +1273,22 @@ function passkey_init(){
 function passkey_add(){
 	if(passkey_add.busy) return;
 	let d = passkey_data, n = (d.passkeys || []).length;
-	if(n>=(d.max || 10)) return msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-23"));
+	if(n>=(d.max || 10)) return msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-22"));
 
-	// 有密碼：輸入目前密碼確認身分
-	if(d.has_password){
-		alertify_labels('<i class="fas fa-check"></i> '+_h("a-passkey-27"), _h("a-no"));
-		alertify.prompt('<i class="far fa-key"></i> '+_h("a-passkey-21"), function(e, pwd){
-			if(e && pwd) passkey_register({password: pwd});
-		}, "");
-		alertify_input_custom({
-			type: "password",
-			autocomplete: "current-password",
-			maxlength: PWD_MAX
-		}, {
-			"letter-spacing": "2px"
-		});
-	}
-	// 無密碼：以既有 Passkey 確認身分
-	else if(n>0){
-		passkey_add.busy = true;
-		Promise.resolve(hj_update({action: "passkey_reauth_options"})).then(function(r){
-			if(r["Status"]!=1) throw new Error("passkey_reauth_options");
-			toast_passkey(_h("a-passkey-26"));
-			return hj_passkey_get(r["Values"]);
-		}).then(function(cred){
-			passkey_add.busy = false;
-			passkey_register({credential: JSON.stringify(cred)});
-		}).catch(function(e){
-			passkey_add.busy = false;
-			passkey_fail(e);
-		});
-	}
-	// 無密碼也無 Passkey：後端要求已完成 Email 認證
-	else{
-		passkey_register({});
-	}
+	// 輸入目前密碼確認身分
+	alertify_labels('<i class="fas fa-check"></i> '+_h("a-passkey-25"), _h("a-no"));
+	alertify.prompt('<i class="far fa-key"></i> '+_h("a-passkey-20"), function(e, pwd){
+		if(e && pwd) passkey_register({password: pwd});
+	}, "");
+	alertify_input_custom({
+		type: "password",
+		autocomplete: "current-password",
+		maxlength: PWD_MAX
+	}, {
+		"letter-spacing": "2px"
+	});
 }
-	function toast_passkey(t){
-		alertify.success('<i class="far fa-fingerprint"></i> '+t);
-	}
-	// 1: 成功; 3: 密碼或 Passkey 錯誤; 4: 已達上限; 5: 需 Email 認證; 7: 失敗次數過多
+	// 1: 成功; 3: 密碼錯誤; 4: 已達上限; 7: 失敗次數過多
 	function passkey_register(extra){
 		passkey_add.busy = true;
 		Promise.resolve(hj_update($.extend({action: "passkey_register_options"}, extra))).then(function(r){
@@ -1335,20 +1311,19 @@ function passkey_add(){
 									passkey_rename(r2["Values"]["passkey_id"], r2["Values"]["name"], true);
 								});
 
-							case 4: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-23")); break;
-							case 5: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-24")); break;
-							case 6: msg('<i class="far fa-clock"></i> '+_h("a-passkey-28")); break;
+							case 4: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-22")); break;
+							case 5: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-23")); break;
+							case 6: msg('<i class="far fa-clock"></i> '+_h("a-passkey-26")); break;
 							default: msg();
 						}
 					});
 
 				case 3:
-					msg('<i class="far fa-times-circle"></i> '+_h("a-passkey-22"), _h("a-retry"), passkey_add);
+					msg('<i class="far fa-times-circle"></i> '+_h("a-passkey-21"), _h("a-retry"), passkey_add);
 				break;
 
-				case 4: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-23")); break;
-				case 5: email_verified_required(_h("a-passkey-1")); break;
-				case 7: msg('<i class="far fa-clock"></i> '+_h("a-passkey-29")); break;
+				case 4: msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-22")); break;
+				case 7: msg('<i class="far fa-clock"></i> '+_h("a-passkey-27")); break;
 				default: msg();
 			}
 		}).catch(passkey_fail).finally(function(){
@@ -1359,14 +1334,14 @@ function passkey_add(){
 	function passkey_fail(e){
 		let n = e && e.name;
 		if(n=="NotAllowedError" || n=="AbortError") return;
-		if(n=="InvalidStateError") return msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-24"));
+		if(n=="InvalidStateError") return msg('<i class="far fa-info-circle"></i> '+_h("a-passkey-23"));
 		msg();
 	}
 
 // 改名 (僅本站顯示用)；created: 剛建立完成
 function passkey_rename(id, name, created){
 	alertify_labels('<i class="fas fa-check"></i> '+_h("a-passkey-6"), _h("a-no"));
-	alertify.prompt((created ? '<i class="fas fa-check-circle"></i> '+_h("a-passkey-25")+"<br>" : "")+'<i class="far fa-pen"></i> '+_h("a-passkey-7"), function(e, v){
+	alertify.prompt((created ? '<i class="fas fa-check-circle"></i> '+_h("a-passkey-24")+"<br>" : "")+'<i class="far fa-pen"></i> '+_h("a-passkey-7"), function(e, v){
 		if(!e) return;
 		v = (v || "").trim();
 		if(!v || v.length>20){
@@ -1389,8 +1364,7 @@ function passkey_rename(id, name, created){
 function passkey_delete(id, name, current){
 	let d = passkey_data, 
 		txt = _h("a-passkey-10", {$name: htmlspecialchars(name || "").replace(/\$/g, "$$$$")});
-	if(!d.has_password && (d.passkeys || []).length==1) txt += "<br><br><b>"+_h("a-passkey-11")+"</b>";
-	if(current) txt += "<br><br>"+_h("a-passkey-12");
+	if(current) txt += "<br><br>"+_h("a-passkey-11");
 
 	alertify_labels('<i class="fas fa-trash-alt"></i> '+_h("a-passkey-9"), _h("a-no"));
 	alertify.confirm('<i class="far fa-exclamation-triangle"></i> '+txt, function(e){
@@ -1400,7 +1374,7 @@ function passkey_delete(id, name, current){
 			if(r["Status"]!=1) return msg();
 			let v = r["Values"];
 			passkey_render(v);
-			alertify.success('<i class="far fa-trash-alt"></i> '+_h("a-passkey-13"));
+			alertify.success('<i class="far fa-trash-alt"></i> '+_h("a-passkey-12"));
 			ga_evt_push("Passkey Remove", {
 				event_category: "Profile Update",
 				event_label: "Passkey"
