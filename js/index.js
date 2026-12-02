@@ -285,7 +285,6 @@ function signin(para){
 // Passkey 登入 (plans/passkey-web.md)：不需先填 Hearty ID，以用戶在系統選單選擇的 Passkey 為準
 var passkey_state = {ctrl: null, timer: null, busy: false, hinted: false, box: ""};
 function passkey_init(){
-	if(!window.passkey_enabled) return;
 	if(!hj_passkey_supported()) $(".passkey_signin").remove();
 }
 function signin_passkey(para){
@@ -355,7 +354,7 @@ function signin_passkey(para){
 			passkey_state.ctrl.abort();
 			passkey_state.ctrl = null;
 		}
-		if(!on || !window.passkey_enabled) return;
+		if(!on) return;
 
 		hj_passkey_conditional_available().then(function(ok){
 			// 僅在登入框開啟且為登入模式時取得 challenge (避免首頁訪客都產生 challenge)

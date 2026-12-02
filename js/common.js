@@ -1220,9 +1220,8 @@ function hj_passkey_bridge(){
 	if(a && typeof a.postMessage=="function") return a;
 	return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hj_PasskeyInterface) || null;
 }
-// 是否可使用 Passkey：頁面須輸出 passkey_enabled；手機 App 須 >= PASSKEY_APP_MIN_VERSION；macOS App 暫不支援
+// 是否可使用 Passkey：手機 App 須 >= PASSKEY_APP_MIN_VERSION；macOS App 暫不支援
 function hj_passkey_supported(){
-	if(!window.passkey_enabled) return false;
 	let app = check_hjapp();
 	if(app=="macOS") return false;
 	if(app && !hj_version_gte(hj_app_version(), window.PASSKEY_APP_MIN_VERSION || "999")) return false;

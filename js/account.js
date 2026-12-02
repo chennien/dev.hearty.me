@@ -1229,7 +1229,6 @@ function applock_edit(el){
 	}
 
 function passkey_init(){
-	if(!window.passkey_enabled) return;
 	$("[data-passkey-add]").toggle(hj_passkey_supported());
 	passkey_render(window.passkeys_init);
 }

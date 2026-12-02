@@ -3395,7 +3395,11 @@ function editor_focus_zoomin(){
 	$("#editor_editable").off(".zoomin").on("focus.zoomin", function(){
 		$(".mh-head .left,.mh-head .right:first>div,.bk-underlayer").hide();
 
-		$(".bk-page").find("header,.frame").slideUp(80);
+		// 收起標題與照片後，捲動容器 .bk-page 的 scrollTop 不會跟著歸零，游標會被捲出畫面，收合完成後重新對齊
+		var $p = $(".bk-page"), $e = $(this);
+		$p.find("header,.frame").slideUp(80).promise().done(function(){
+			editor_caret_align($p, $e, is_iOS);
+		});
 		$(".mh-head .right:last").fadeIn();
 
 		if(is_mobile) $(".editor_toolbelt").hide();
@@ -3405,17 +3409,20 @@ function editor_focus_zoomin(){
 		$("#editor .bundle").css({"pointer-events": "none"}).fadeTo("fast", 0.4);
 
 		if(is_iOS){
-			// 延遲 0.3秒後，再至頂 (等鍵盤彈出)
+			// 等鍵盤彈出後再對齊一次 (iOS 原生捲動可能晚於收合動畫)
 			setTimeout(function(){
-				// 游標位置<100，則捲至頂
-				let cursor_pos = get_cursor_position($("#editor_editable"));
-				if(cursor_pos<100) ios_body_position_fix(); // $(window).scrollTop(0);
-
-				// ALT: $("#editor_editable").get(0)?.scrollIntoView();
+				editor_caret_align($p, $e, is_iOS);
 			}, 400); // 實測 400ms 才能確保 iOS鍵盤完全載入
 		}
 		else{
-			$(window).scrollTop(0);
+			// 對齊交給收合完成後的 editor_caret_align，避免收合前後各捲一次造成跳動；
+			// Android 鍵盤彈出 (視窗縮小) 晚於收合時，再確認一次游標沒被鍵盤遮住
+			let vv = window.visualViewport,
+				on_resize = function(){ editor_caret_visible($p.get(0)); };
+			if(vv && $p.length){
+				vv.addEventListener("resize", on_resize, {once: true});
+				setTimeout(function(){ vv.removeEventListener("resize", on_resize); }, 1000);
+			}
 
 			// Add: Back to Blur
 			hj_editor_history("add", "[editable_blur]");
@@ -3452,6 +3459,32 @@ function editor_focus_zoomin(){
 		else hj_editor_history("detach", "[editable_blur]");
 	});
 }
+	// 對齊游標：靠近開頭 (<100字) 先捲回頂端；之後游標仍在可視區外 (含鍵盤遮住，如前 100 字內有大量空行) 再捲到約 1/3 處
+	function editor_caret_align($p, $e, is_iOS){
+		let p = $p.get(0);
+		if(!p) return;
+		if(get_cursor_position($e)<100)
+			p.scroll({top: 0, behavior: "instant"}); // instant 避開 .scroll-smoothly
+		editor_caret_visible(p);
+		if(is_iOS) ios_body_position_fix();
+		else $(window).scrollTop(0);
+	}
+	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處
+	function editor_caret_visible(p){
+		let selection = window.getSelection();
+		if(selection.rangeCount>0){
+			let r = selection.getRangeAt(0).getBoundingClientRect(),
+				pr = p.getBoundingClientRect(),
+				bottom = Math.min(pr.bottom, window.visualViewport?.height || window.innerHeight);
+			// WebKit 空行的游標 rect 高度為 0，無法判斷位置則不動
+			if(r.height>0 && (r.top<pr.top || r.bottom>bottom))
+				p.scroll({
+					top: Math.max(p.scrollTop+r.top-pr.top-(bottom-pr.top)/3, 0),
+					behavior: "instant"
+				});
+		}
+	}
+
 	function get_cursor_position($e){
 		let position = 0, 
 		selection = window.getSelection(); // 取得當前選取範圍
