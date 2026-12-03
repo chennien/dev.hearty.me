@@ -3372,7 +3372,8 @@ function editor_focus_zoomin(){
 	var is_mobile = is_touch_device() || $(window).width()<=767, 
 		is_iOS = check_OS("iOS"), 
 		editor_topmargin = $("#editor").get(0)?.offsetTop, 
-		keyboard_wait_cancel = $.noop;
+		keyboard_wait_cancel = $.noop, 
+		caret_frame = 0; // 輸入時對齊游標的 requestAnimationFrame，同一畫格只量一次
 	// 每次載入可編輯的日記都會呼叫，先移除舊的避免重複累積
 	$("#editor_editable").off(".zoomin").on("focus.zoomin", function(){
 		var $p = $(".bk-page"), e = this, 
@@ -3397,7 +3398,12 @@ function editor_focus_zoomin(){
 		if(!is_iOS) hj_editor_history("add", "[editable_blur]");
 	}).on("input.zoomin", function(){
 		// 打字、換行時游標被鍵盤遮住就捲上來（不用 keydown 判斷 Enter：Android 輸入法的 keyCode 多為 229）
-		if(is_mobile) requestAnimationFrame(function(){ editor_caret_visible($(".bk-page").get(0)); });
+		if(!is_mobile || caret_frame) return;
+		let p = $(this).closest(".bk-page").get(0);
+		caret_frame = requestAnimationFrame(function(){
+			caret_frame = 0;
+			editor_caret_visible(p);
+		});
 	}).on("blur.zoomin", function(){
 		var $p = $(".bk-page");
 		keyboard_wait_cancel();
@@ -3453,19 +3459,51 @@ function editor_focus_zoomin(){
 	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處。
 	// 可視區取 .bk-page 與 visual viewport 的交集；rect 為 layout viewport 座標，visual viewport 被平移時須加上 offsetTop
 	function editor_caret_visible(p){
-		let sel = window.getSelection();
-		if(!p || !sel.rangeCount) return;
-		let r = sel.getRangeAt(0).getBoundingClientRect(), 
-			pr = p.getBoundingClientRect(), 
+		let r = p && editor_caret_rect(p);
+		if(!r) return;
+		let pr = p.getBoundingClientRect(), 
 			vv = window.visualViewport, 
 			top = Math.max(pr.top, vv ? vv.offsetTop : 0), 
 			bottom = Math.min(pr.bottom, vv ? vv.offsetTop+vv.height : window.innerHeight);
-		// WebKit 空行的游標 rect 高度為 0，無法判斷位置則不動
-		if(r.height>0 && (r.top<top || r.bottom>bottom))
+		if(r.top<top || r.bottom>bottom)
 			p.scroll({
 				top: Math.max(p.scrollTop+r.top-top-(bottom-top)/3, 0), 
 				behavior: "instant"
 			});
+	}
+	// 游標 (選取範圍的拖曳端) 位置，不在 p 內或量不到則回傳 null。
+	// 空行的折疊 range 高度為 0 (WebKit、Chromium 皆會)，改量相鄰的字元或 <br>：
+	// 前一個是換行 (\n、<br>) 時游標在其下一行，往下推一個行高；前面沒有可量的則量後一個 (與游標同一行)
+	function editor_caret_rect(p){
+		let sel = window.getSelection(), 
+			c = sel.focusNode, o = sel.focusOffset;
+		if(!c || !p.contains(c)) return null;
+
+		let probe = document.createRange();
+		probe.setStart(c, o);
+		let r = probe.getBoundingClientRect();
+		if(r.height>0) return r;
+
+		// 量單一字元 (文字節點第 i 字) 或 <br>；回傳 {rect, newline}
+		let measure = function(node, i){
+			if(!node) return null;
+			if(node.nodeType==3){
+				if(i<0 || i>=node.length) return null;
+				probe.setStart(node, i); probe.setEnd(node, i+1);
+			}
+			else if(node.nodeName=="BR") probe.selectNode(node);
+			else return null;
+			let rect = probe.getBoundingClientRect();
+			return rect.height>0 ? {rect: rect, newline: node.nodeType!=3 || node.data[i]=="\n"} : null;
+		}, 
+		prev = c.nodeType==3 ? measure(c, o-1) : measure(c.childNodes[o-1], (c.childNodes[o-1]?.length || 0)-1), 
+		next = c.nodeType==3 ? measure(c, o) : measure(c.childNodes[o], 0);
+
+		if(prev && prev.newline){
+			let lh = parseFloat(getComputedStyle(c.nodeType==3 ? c.parentElement : c).lineHeight) || prev.rect.height;
+			return {top: prev.rect.top+lh, bottom: prev.rect.bottom+lh};
+		}
+		return (prev || next)?.rect || null;
 	}
 	// 游標前的字數
 	function get_cursor_position(e){
