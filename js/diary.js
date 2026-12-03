@@ -789,27 +789,8 @@ function editor_include_once(){
 	}
 }
 
-// 手機上，與游標同步下捲
-function editor_editable_scroll_to_bottom(e, el){
-	if(is_touch_device() && e.keyCode==13 && 
-		// Android App 彈出的鍵盤為絕對定位，會蓋住日記編輯器的下半部
-		// 保留預設行為，可在打字換行時，自動切至下一行
-		!check_hjapp("Android")
-	){
-		var $pg = $(".bk-page"), 
-			range = window.getSelection().getRangeAt(0), 
-			r = document.createRange(), 
-			editable_height = Number($pg.find("#editor_editable").height());
-
-		r.selectNodeContents(el); r.setStart(range.endContainer, range.endOffset);
-		if(r.cloneContents().textContent.toString().length<2){
-			if(check_OS("iOS")) $("body").scrollTop(editable_height-(
-				window.screen.availHeight>=812 ? 333 : 258 // iOS Keybaord Size
-			)); // ALT: $("body").scrollTop($("body").scrollTop()+20);
-			else $pg.scrollTop(editable_height); // Android Web，捲到底
-		}
-	}
-}
+// 已改由 editor_focus_zoomin 的 input 事件處理；versions/a/diary.php 的 onkeydown 仍呼叫，同步 versions/b 後可刪
+function editor_editable_scroll_to_bottom(){}
 
 // 字體
 function hj_fontresize(n, $e){
@@ -3390,16 +3371,16 @@ function sticker__list(set_num, set_alias){
 function editor_focus_zoomin(){
 	var is_mobile = is_touch_device() || $(window).width()<=767, 
 		is_iOS = check_OS("iOS"), 
-		editor_topmargin = $("#editor").get(0)?.offsetTop;
+		editor_topmargin = $("#editor").get(0)?.offsetTop, 
+		keyboard_wait_cancel = $.noop;
 	// 每次載入可編輯的日記都會呼叫，先移除舊的避免重複累積
 	$("#editor_editable").off(".zoomin").on("focus.zoomin", function(){
-		$(".mh-head .left,.mh-head .right:first>div,.bk-underlayer").hide();
+		var $p = $(".bk-page"), e = this, 
+			align = function(){ editor_caret_align($p.get(0), e); };
 
+		$(".mh-head .left,.mh-head .right:first>div,.bk-underlayer").hide();
 		// 收起標題與照片後，捲動容器 .bk-page 的 scrollTop 不會跟著歸零，游標會被捲出畫面，收合完成後重新對齊
-		var $p = $(".bk-page"), $e = $(this);
-		$p.find("header,.frame").slideUp(80).promise().done(function(){
-			editor_caret_align($p, $e, is_iOS);
-		});
+		$p.find("header,.frame").slideUp(80).promise().done(align);
 		$(".mh-head .right:last").fadeIn();
 
 		if(is_mobile) $(".editor_toolbelt").hide();
@@ -3408,50 +3389,34 @@ function editor_focus_zoomin(){
 		$(".bk-list .bk-page,.bk-list #editor").css({"border-top": "none"});
 		$("#editor .bundle").css({"pointer-events": "none"}).fadeTo("fast", 0.4);
 
-		if(is_iOS){
-			// 等鍵盤彈出後再對齊一次 (iOS 原生捲動可能晚於收合動畫)
-			setTimeout(function(){
-				editor_caret_align($p, $e, is_iOS);
-			}, 400); // 實測 400ms 才能確保 iOS鍵盤完全載入
-		}
-		else{
-			// 對齊交給收合完成後的 editor_caret_align，避免收合前後各捲一次造成跳動；
-			// Android 鍵盤彈出 (視窗縮小) 晚於收合時，再確認一次游標沒被鍵盤遮住
-			let vv = window.visualViewport,
-				on_resize = function(){ editor_caret_visible($p.get(0)); };
-			if(vv && $p.length){
-				vv.addEventListener("resize", on_resize, {once: true});
-				setTimeout(function(){ vv.removeEventListener("resize", on_resize); }, 1000);
-			}
+		// 鍵盤彈出晚於收合動畫時，等鍵盤升起後再對齊一次
+		keyboard_wait_cancel();
+		keyboard_wait_cancel = editor_keyboard_wait(align);
 
-			// Add: Back to Blur
-			hj_editor_history("add", "[editable_blur]");
-		}
+		// Add: Back to Blur (Android 返回鍵收起鍵盤)
+		if(!is_iOS) hj_editor_history("add", "[editable_blur]");
+	}).on("input.zoomin", function(){
+		// 打字、換行時游標被鍵盤遮住就捲上來（不用 keydown 判斷 Enter：Android 輸入法的 keyCode 多為 229）
+		if(is_mobile) requestAnimationFrame(function(){ editor_caret_visible($(".bk-page").get(0)); });
 	}).on("blur.zoomin", function(){
-		$(".mh-head .left,.bk-underlayer,.bk-page header,.bk-page .frame,.mh-head .right:first > div").show();
-		$(".bk-page").find("header,.frame").slideDown(80);
+		var $p = $(".bk-page");
+		keyboard_wait_cancel();
+
+		$(".mh-head .left,.bk-underlayer,.mh-head .right:first > div").show();
+		$p.find("header,.frame").finish().show(); // finish()：避免 slideUp 未完成就失焦，結束後又被隱藏
 
 		if(is_mobile) $(".editor_toolbelt").slideDown();
 
 		$(".mh-head .right:last").hide();
 		$("body").css({"overflow-y": "auto"});
 		$(".hj-main").css({padding: "3.6em 0 2em 0"});
-		$(".bk-page").css({"border-top": "1em solid transparent"});
+		$p.css({"border-top": "1em solid transparent"});
 		$(".bk-list #editor").css({"border-top": "1px dashed #ccc"});
 		$("#editor .bundle").css({"pointer-events": "auto"}).fadeTo("fast", 1);
 
-		if($(".bk-page").scrollTop()<editor_topmargin)
-			$(".bk-page").get(0)?.scroll({
-				top: editor_topmargin, 
-				behavior: "instant"
-			});
+		if($p.scrollTop()<editor_topmargin)
+			$p.get(0)?.scroll({top: editor_topmargin, behavior: "instant"}); // instant 避開 .scroll-smoothly
 
-			/* LEGACY
-			$(".bk-page")
-				.removeClass("scroll-smoothly")
-				.scrollTop(editor_topmargin)
-				.addClass("scroll-smoothly");
-			*/
 		autosave_the_change();
 
 		// Detach: Back to Blur
@@ -3459,44 +3424,58 @@ function editor_focus_zoomin(){
 		else hj_editor_history("detach", "[editable_blur]");
 	});
 }
+	// 等鍵盤升起：visualViewport 縮放停止 100ms 後執行 fn（鍵盤動畫期間可能縮放多次，取最後一次）；
+	// 1 秒內沒有縮放（外接鍵盤、鍵盤已開著）則不執行。不支援 visualViewport 時改為 400ms 後執行。回傳取消函式
+	function editor_keyboard_wait(fn){
+		let vv = window.visualViewport, t, end;
+		if(!vv){
+			t = setTimeout(fn, 400);
+			return function(){ clearTimeout(t); };
+		}
+		let on_resize = function(){ clearTimeout(t); t = setTimeout(fn, 100); }, 
+			cancel = function(){
+				vv.removeEventListener("resize", on_resize);
+				clearTimeout(end); clearTimeout(t);
+			};
+		vv.addEventListener("resize", on_resize);
+		end = setTimeout(function(){ vv.removeEventListener("resize", on_resize); }, 1000);
+		return cancel;
+	}
 	// 對齊游標：靠近開頭 (<100字) 先捲回頂端；之後游標仍在可視區外 (含鍵盤遮住，如前 100 字內有大量空行) 再捲到約 1/3 處
-	function editor_caret_align($p, $e, is_iOS){
-		let p = $p.get(0);
+	function editor_caret_align(p, e){
 		if(!p) return;
-		if(get_cursor_position($e)<100)
+		// 先歸零鍵盤彈出時被原生捲動的視窗 (iOS 整頁上移)，再量游標位置，否則量到的是偏移前的座標
+		window.scroll(0, 0);
+		if(get_cursor_position(e)<100)
 			p.scroll({top: 0, behavior: "instant"}); // instant 避開 .scroll-smoothly
 		editor_caret_visible(p);
-		if(is_iOS) ios_body_position_fix();
-		else $(window).scrollTop(0);
 	}
-	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處
+	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處。
+	// 可視區取 .bk-page 與 visual viewport 的交集；rect 為 layout viewport 座標，visual viewport 被平移時須加上 offsetTop
 	function editor_caret_visible(p){
-		let selection = window.getSelection();
-		if(selection.rangeCount>0){
-			let r = selection.getRangeAt(0).getBoundingClientRect(),
-				pr = p.getBoundingClientRect(),
-				bottom = Math.min(pr.bottom, window.visualViewport?.height || window.innerHeight);
-			// WebKit 空行的游標 rect 高度為 0，無法判斷位置則不動
-			if(r.height>0 && (r.top<pr.top || r.bottom>bottom))
-				p.scroll({
-					top: Math.max(p.scrollTop+r.top-pr.top-(bottom-pr.top)/3, 0),
-					behavior: "instant"
-				});
-		}
+		let sel = window.getSelection();
+		if(!p || !sel.rangeCount) return;
+		let r = sel.getRangeAt(0).getBoundingClientRect(), 
+			pr = p.getBoundingClientRect(), 
+			vv = window.visualViewport, 
+			top = Math.max(pr.top, vv ? vv.offsetTop : 0), 
+			bottom = Math.min(pr.bottom, vv ? vv.offsetTop+vv.height : window.innerHeight);
+		// WebKit 空行的游標 rect 高度為 0，無法判斷位置則不動
+		if(r.height>0 && (r.top<top || r.bottom>bottom))
+			p.scroll({
+				top: Math.max(p.scrollTop+r.top-top-(bottom-top)/3, 0), 
+				behavior: "instant"
+			});
 	}
-
-	function get_cursor_position($e){
-		let position = 0, 
-		selection = window.getSelection(); // 取得當前選取範圍
-
-		if(selection.rangeCount>0){
-			let range = selection.getRangeAt(0), // 取得目前選取範圍
-				preCaretRange = range.cloneRange(); // 複製範圍
-			preCaretRange.selectNodeContents($e.get(0)); // 選取整個可編輯區域
-			preCaretRange.setEnd(range.endContainer, range.endOffset); // 設定結束位置為當前游標位置
-			position = preCaretRange.toString().length; // 計算游標位置 (字數)
-		}
-		return position;
+	// 游標前的字數
+	function get_cursor_position(e){
+		let sel = window.getSelection();
+		if(!e || !sel.rangeCount) return 0;
+		let range = sel.getRangeAt(0), 
+			pre = document.createRange();
+		pre.selectNodeContents(e);
+		pre.setEnd(range.endContainer, range.endOffset);
+		return pre.toString().length;
 	}
 
 // Youtube 影片
