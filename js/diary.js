@@ -3398,8 +3398,10 @@ function editor_focus_zoomin(){
 		var $p = $(".bk-page"), e = this;
 
 		$(".mh-head .left,.mh-head .right:first>div,.bk-underlayer").hide();
-		// 收起標題與照片後，捲動容器 .bk-page 的 scrollTop 不會跟著歸零，游標會被捲出畫面，收合完成後重新對齊
-		$p.find("header,.frame").slideUp(80).promise().done(function(){ editor_caret_align($p.get(0), e, true); });
+		// 收起標題與照片後，捲動容器 .bk-page 的 scrollTop 不會跟著歸零，游標會被捲出畫面，收合後重新對齊；
+		// 立即隱藏而不用 slideUp 動畫：縮短 iOS 原生整頁上推到被拉回原位之間的時間，減輕畫面上下抖動
+		$p.find("header,.frame").hide();
+		editor_caret_align($p.get(0), e, true);
 		$(".mh-head .right:last").fadeIn();
 
 		if(is_mobile) $(".editor_toolbelt").hide();
@@ -3427,7 +3429,7 @@ function editor_focus_zoomin(){
 		vv_listen(false);
 
 		$(".mh-head .left,.bk-underlayer,.mh-head .right:first > div").show();
-		$p.find("header,.frame").finish().show(); // finish()：避免 slideUp 未完成就失焦，結束後又被隱藏
+		$p.find("header,.frame").show();
 
 		if(is_mobile) $(".editor_toolbelt").slideDown();
 
