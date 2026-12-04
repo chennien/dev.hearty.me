@@ -3434,7 +3434,8 @@ function editor_focus_zoomin(){
 		$(".mh-head .right:last").hide();
 		$("body").css({"overflow-y": "auto"});
 		$(".hj-main").css({padding: "3.6em 0 2em 0"});
-		$p.css({"border-top": "1em solid transparent", "max-height": "", "min-height": ""}); // 一併還原 editor_fit_keyboard
+		$p.css({"border-top": "1em solid transparent"});
+		editor_fit_keyboard($p.get(0), true);
 		$(".bk-list #editor").css({"border-top": "1px dashed #ccc"});
 		$("#editor .bundle").css({"pointer-events": "auto"}).fadeTo("fast", 1);
 
@@ -3461,16 +3462,24 @@ function editor_focus_zoomin(){
 	// 鍵盤只縮小 visual viewport、不縮小 layout viewport 時（iOS；vh 不變），.bk-page (78vh) 有一截在鍵盤下方，
 	// 游標仍算在捲動容器的可視範圍內，WebKit 不捲 .bk-page，改把整頁往上推，標題與照片收合後游標上移，就被推出畫面上方。
 	// 此時把 .bk-page 底部貼齊鍵盤上緣（等同 Android App 縮小 WebView 後 78vh 跟著變小），游標改由 .bk-page 自己捲動；
-	// 沒有鍵盤遮住（外接鍵盤、已收起、Android App 的 innerHeight 已跟著縮小）時還原
-	function editor_fit_keyboard(p){
-		let vv = window.visualViewport;
-		if(!p || !vv) return;
-		if(window.innerHeight-vv.height < window.innerHeight*0.15){
-			p.style.maxHeight = p.style.minHeight = "";
+	// 書背 (.bk-back) 等書本部件 (80vh) 也一併縮小，否則 .bk-page 下方、鍵盤後面會露出書背；
+	// 只縮 absolute 的部件，不縮 .bk-book：它參與排版，縮小會讓書本下移、內頁頂端跟著下移，下次對齊又再縮小
+	// 沒有鍵盤遮住（外接鍵盤、已收起、Android App 的 innerHeight 已跟著縮小）或 off 為真（失焦）時還原
+	function editor_fit_keyboard(p, off){
+		if(!p) return;
+		let vv = window.visualViewport, 
+			$book = $(p).closest(".bk-book"), 
+			$parts = $book.find(".bk-front,.bk-back,.bk-cover,.bk-cover-back,.bk-left");
+		if(off || !vv || window.innerHeight-vv.height < window.innerHeight*0.15){
+			$parts.add(p).css({"max-height": "", "min-height": ""});
 			return;
 		}
-		p.style.minHeight = "0"; // CSS 的 min-height: 360px 在小螢幕會大於鍵盤上方空間
-		p.style.maxHeight = Math.max(vv.offsetTop+vv.height-p.getBoundingClientRect().top, 120)+"px";
+		// CSS 的 min-height: 360px 在小螢幕會大於鍵盤上方空間
+		let top = p.getBoundingClientRect().top, 
+			h = Math.max(vv.offsetTop+vv.height-top, 120), 
+			gap = $book.length ? top-$book.get(0).getBoundingClientRect().top : 0; // 內頁距書本頂端 (top: 5px)
+		$(p).css({"max-height": h, "min-height": 0});
+		$parts.css({"max-height": h+gap*2, "min-height": 0}); // 底部再留同樣寬的書緣
 	}
 	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處。
 	// 可視區取 .bk-page 與 visual viewport 的交集；rect 為 layout viewport 座標，visual viewport 被平移時須加上 offsetTop
