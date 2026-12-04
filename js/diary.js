@@ -3372,16 +3372,34 @@ function editor_focus_zoomin(){
 	var is_mobile = is_touch_device() || $(window).width()<=767, 
 		is_iOS = check_OS("iOS"), 
 		editor_topmargin = $("#editor").get(0)?.offsetTop, 
-		keyboard_wait_cancel = $.noop, 
-		caret_frame = 0; // 輸入時對齊游標的 requestAnimationFrame，同一畫格只量一次
+		caret_frame = 0, // 輸入時對齊游標的 requestAnimationFrame，同一畫格只量一次
+		vv = window.visualViewport, 
+		vv_timer = 0, 
+		vv_first = true, // 聚焦後第一次停止（鍵盤升起）做完整對齊，之後只確保游標可見
+		// visualViewport 縮放或平移停止 100ms 後對齊游標（鍵盤動畫期間會觸發多次，取最後一次）：
+		// 涵蓋鍵盤升起、鍵盤高度改變（候選列、切換表情鍵盤），以及 iOS WebKit 依聚焦當下（收合前）的舊位置整頁上推
+		vv_settle = function(){
+			clearTimeout(vv_timer);
+			vv_timer = setTimeout(function(){
+				editor_caret_align($(".bk-page").get(0), $("#editor_editable").get(0), vv_first);
+				vv_first = false;
+			}, 100);
+		}, 
+		vv_listen = function(on){
+			if(!vv) return;
+			clearTimeout(vv_timer);
+			for(let type of ["resize", "scroll"]){
+				vv.removeEventListener(type, vv_settle);
+				if(on) vv.addEventListener(type, vv_settle);
+			}
+		};
 	// 每次載入可編輯的日記都會呼叫，先移除舊的避免重複累積
 	$("#editor_editable").off(".zoomin").on("focus.zoomin", function(){
-		var $p = $(".bk-page"), e = this, 
-			align = function(){ editor_caret_align($p.get(0), e); };
+		var $p = $(".bk-page"), e = this;
 
 		$(".mh-head .left,.mh-head .right:first>div,.bk-underlayer").hide();
 		// 收起標題與照片後，捲動容器 .bk-page 的 scrollTop 不會跟著歸零，游標會被捲出畫面，收合完成後重新對齊
-		$p.find("header,.frame").slideUp(80).promise().done(align);
+		$p.find("header,.frame").slideUp(80).promise().done(function(){ editor_caret_align($p.get(0), e, true); });
 		$(".mh-head .right:last").fadeIn();
 
 		if(is_mobile) $(".editor_toolbelt").hide();
@@ -3390,9 +3408,9 @@ function editor_focus_zoomin(){
 		$(".bk-list .bk-page,.bk-list #editor").css({"border-top": "none"});
 		$("#editor .bundle").css({"pointer-events": "none"}).fadeTo("fast", 0.4);
 
-		// 鍵盤彈出晚於收合動畫時，等鍵盤升起後再對齊一次
-		keyboard_wait_cancel();
-		keyboard_wait_cancel = editor_keyboard_wait(align);
+		// 鍵盤彈出晚於收合動畫時，等鍵盤升起後再對齊一次（外接鍵盤、鍵盤已開著則只有上面收合後的對齊）
+		vv_first = true;
+		vv_listen(true);
 
 		// Add: Back to Blur (Android 返回鍵收起鍵盤)
 		if(!is_iOS) hj_editor_history("add", "[editable_blur]");
@@ -3406,7 +3424,7 @@ function editor_focus_zoomin(){
 		});
 	}).on("blur.zoomin", function(){
 		var $p = $(".bk-page");
-		keyboard_wait_cancel();
+		vv_listen(false);
 
 		$(".mh-head .left,.bk-underlayer,.mh-head .right:first > div").show();
 		$p.find("header,.frame").finish().show(); // finish()：避免 slideUp 未完成就失焦，結束後又被隱藏
@@ -3416,7 +3434,7 @@ function editor_focus_zoomin(){
 		$(".mh-head .right:last").hide();
 		$("body").css({"overflow-y": "auto"});
 		$(".hj-main").css({padding: "3.6em 0 2em 0"});
-		$p.css({"border-top": "1em solid transparent"});
+		$p.css({"border-top": "1em solid transparent", "max-height": "", "min-height": ""}); // 一併還原 editor_fit_keyboard
 		$(".bk-list #editor").css({"border-top": "1px dashed #ccc"});
 		$("#editor .bundle").css({"pointer-events": "auto"}).fadeTo("fast", 1);
 
@@ -3430,31 +3448,29 @@ function editor_focus_zoomin(){
 		else hj_editor_history("detach", "[editable_blur]");
 	});
 }
-	// 等鍵盤升起：visualViewport 縮放停止 100ms 後執行 fn（鍵盤動畫期間可能縮放多次，取最後一次）；
-	// 1 秒內沒有縮放（外接鍵盤、鍵盤已開著）則不執行。不支援 visualViewport 時改為 400ms 後執行。回傳取消函式
-	function editor_keyboard_wait(fn){
-		let vv = window.visualViewport, t, end;
-		if(!vv){
-			t = setTimeout(fn, 400);
-			return function(){ clearTimeout(t); };
-		}
-		let on_resize = function(){ clearTimeout(t); t = setTimeout(fn, 100); }, 
-			cancel = function(){
-				vv.removeEventListener("resize", on_resize);
-				clearTimeout(end); clearTimeout(t);
-			};
-		vv.addEventListener("resize", on_resize);
-		end = setTimeout(function(){ vv.removeEventListener("resize", on_resize); }, 1000);
-		return cancel;
-	}
-	// 對齊游標：靠近開頭 (<100字) 先捲回頂端；之後游標仍在可視區外 (含鍵盤遮住，如前 100 字內有大量空行) 再捲到約 1/3 處
-	function editor_caret_align(p, e){
+	// 對齊游標：top 為真且靠近開頭 (<100字) 先捲回頂端；之後游標仍在可視區外 (含鍵盤遮住，如前 100 字內有大量空行) 再捲到約 1/3 處
+	function editor_caret_align(p, e, top){
 		if(!p) return;
 		// 先歸零鍵盤彈出時被原生捲動的視窗 (iOS 整頁上移)，再量游標位置，否則量到的是偏移前的座標
 		window.scroll(0, 0);
-		if(get_cursor_position(e)<100)
+		editor_fit_keyboard(p);
+		if(top && get_cursor_position(e)<100)
 			p.scroll({top: 0, behavior: "instant"}); // instant 避開 .scroll-smoothly
 		editor_caret_visible(p);
+	}
+	// 鍵盤只縮小 visual viewport、不縮小 layout viewport 時（iOS；vh 不變），.bk-page (78vh) 有一截在鍵盤下方，
+	// 游標仍算在捲動容器的可視範圍內，WebKit 不捲 .bk-page，改把整頁往上推，標題與照片收合後游標上移，就被推出畫面上方。
+	// 此時把 .bk-page 底部貼齊鍵盤上緣（等同 Android App 縮小 WebView 後 78vh 跟著變小），游標改由 .bk-page 自己捲動；
+	// 沒有鍵盤遮住（外接鍵盤、已收起、Android App 的 innerHeight 已跟著縮小）時還原
+	function editor_fit_keyboard(p){
+		let vv = window.visualViewport;
+		if(!p || !vv) return;
+		if(window.innerHeight-vv.height < window.innerHeight*0.15){
+			p.style.maxHeight = p.style.minHeight = "";
+			return;
+		}
+		p.style.minHeight = "0"; // CSS 的 min-height: 360px 在小螢幕會大於鍵盤上方空間
+		p.style.maxHeight = Math.max(vv.offsetTop+vv.height-p.getBoundingClientRect().top, 120)+"px";
 	}
 	// 游標在可視區外 (含鍵盤遮住) 才捲到約 1/3 處。
 	// 可視區取 .bk-page 與 visual viewport 的交集；rect 為 layout viewport 座標，visual viewport 被平移時須加上 offsetTop
