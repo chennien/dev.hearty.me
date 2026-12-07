@@ -3597,12 +3597,79 @@ function hj_video(action, yt){
 			$pic.find(".far").slideUp();
 		break;
 
+		case "add":
+			hj_video("init", yt);
+			hj_update({
+				action: "post_update", 
+				field: "youtube_video", 
+				post_id: current_post()["post_id"], 
+				youtube_video: yt
+			}).then(function(r){
+				switch(r["Status"]){
+					case 1:
+						var t = hj_video("get_title", yt);
+						if(!t){
+							hj_video("reset");
+
+							alertify.set({labels: {ok: _h("e-video-7")+' <i class="fas fa-external-link-alt"></i>', cancel: _h("e-ok-1")}, buttonReverse: true});
+							alertify.confirm(
+								'<i class="fal fa-video-slash"></i> '+(
+									hj_lang_zhcn() ? 
+									"如位于中国，需翻牆才能观看油管视频<br> Σヽ(ﾟД ﾟ; )ﾉ " : 
+									_h("e-video-6")
+								), function(e){
+								if(e){
+									open_url("//www.youtube.com/watch?v="+yt);
+								}
+								hj_video("update");
+								alertify_input_shake();
+							});
+						}
+						else{
+							alertify.success('<i class="far fa-play"></i> '+(t==null ? _h("e-video-4") : "「"+t+"」"));
+							ga_evt_push("Video Added", {
+								event_category: "Posts", 
+								event_label: "Video_Added"
+							});
+						}
+					break;
+
+					case 2:
+						signin_required();
+					break;
+
+					default:
+						alert("Error: "+JSON.stringify(r));
+					break;
+				}
+			});
+		break;
+
+		// 剪貼簿有 YouTube 連結 (App 原生讀取) 且與輸入框、本篇影片不同時，詢問是否直接加入
+		case "paste":
+			var $input = $("#alertify .alertify-text:visible");
+			if(!$input.length) return; // 輸入框沒開就不讀剪貼簿 (iOS 會跳「允許貼上」、Android 會跳 Toast)
+			hj_video_clipboard().then(function(url){
+				var id = YoutubeURLparser(url);
+				if(!id || !$input.is(":visible") || id==YoutubeURLparser($input.val()) || id==$pic.children("#youtube").data("youtube")) return;
+
+				var t = hj_video("get_title", id);
+				alertify.set({labels: {ok: _h("e-video-13"), cancel: _h("e-no-0")}, buttonReverse: false});
+				alertify.confirm(
+					'<i class="fab fa-youtube"></i> '+_h("e-video-12")+"<br>"+
+					$("<b>").text(t || url).prop("outerHTML")+
+					'<img src="//i.hearty.app/yt/'+id+'/.jpg" style="display:block;width:100%;margin-top:.5em;border-radius:8px">', 
+					function(e){
+						hj_video(e ? "add" : "update", id); // 否：回到輸入框並預填此連結，不會再詢問
+					}
+				);
+			});
+		break;
+
 		case "update":
-			var post_id = current_post()["post_id"];
 			alertify.set({labels: {ok: '<i class="fas fa-plus"></i> '+_h("e-video-2"), cancel: _h("e-no-1")}, buttonReverse: false});
 
-			// alertify.prompt('<i class="fab fa-youtube"></i> '+_h("e-video-0")+'<br>(<a onclick="hj_video(\'upload\')"><i class="far fa-upload"></i> '+_h("e-video-1")+"</a>)", function(e, yt){
-			alertify.prompt('<i class="fab fa-youtube"></i> '+_h("e-video-0"), function(e, yt){
+			alertify.prompt('<i class="fab fa-youtube"></i> '+_h("e-video-0")+'<br>(<a onclick="hj_video(\'upload\')"><i class="far fa-upload"></i> '+_h("e-video-1")+"</a>)", function(e, yt){
 				if(e){
 					if(!yt){
 						hj_video("reset"); return;
@@ -3615,53 +3682,7 @@ function hj_video(action, yt){
 						});
 						hj_video("reset");
 					}
-					else{
-						hj_video("init", yt);
-						hj_update({
-							action: "post_update", 
-							field: "youtube_video", 
-							post_id: post_id, 
-							youtube_video: yt
-						}).then(function(r){
-							switch(r["Status"]){
-								case 1:
-									var t = hj_video("get_title", yt);
-									if(!t){
-										hj_video("reset");
-
-										alertify.set({labels: {ok: _h("e-video-7")+' <i class="fas fa-external-link-alt"></i>', cancel: _h("e-ok-1")}, buttonReverse: true});
-										alertify.confirm(
-											'<i class="fal fa-video-slash"></i> '+(
-												hj_lang_zhcn() ? 
-												"如位于中国，需翻牆才能观看油管视频<br> Σヽ(ﾟД ﾟ; )ﾉ " : 
-												_h("e-video-6")
-											), function(e){
-											if(e){
-												open_url("//www.youtube.com/watch?v="+yt);
-											}
-											hj_video("update");
-											alertify_input_shake();
-										});
-									}
-									else{
-										alertify.success('<i class="far fa-play"></i> '+(t==null ? _h("e-video-4") : "「"+t+"」"));
-										ga_evt_push("Video Added", {
-											event_category: "Posts", 
-											event_label: "Video_Added"
-										});
-									}
-								break;
-
-								case 2:
-									signin_required();
-								break;
-
-								default:
-									alert("Error: "+JSON.stringify(r));
-								break;
-							}
-						});
-					}
+					else hj_video("add", yt);
 				}
 			}, "https://youtu.be/"+yt);
 
@@ -3674,6 +3695,12 @@ function hj_video(action, yt){
 				onpaste: "$.wait(50).then(function(){$('.alertify-text').trigger('blur')})", // trigger onchange
 				*/
 				oninput: "if(!!YoutubeURLparser(this.value))$('.alertify-button-ok').trigger('click')"
+			});
+
+			// 剪貼簿有 YouTube 連結時詢問是否加入：開框時，以及上傳後從 YouTube 回來時
+			hj_video("paste");
+			$(document).off("visibilitychange.hj_video").on("visibilitychange.hj_video", function(){
+				if(!document.hidden) setTimeout(hj_video, 300, "paste");
 			});
 
 			// 1st Click to Select for URL Input on iOS (# not work)
@@ -3719,9 +3746,24 @@ function hj_video(action, yt){
 		break;
 	}
 }
+// 剪貼簿中的 YouTube 網址 (hj_VideoInterface)：App 注入才有，舊版 App、網頁回 null
+// - Android：postMessage 須傳字串，回覆經 onmessage (沒有時為空字串)
+// - iOS：WKScriptMessageHandlerWithReply，postMessage 回傳 Promise
+function hj_video_clipboard(){
+	let android = window.hj_VideoInterface, ios = window.webkit?.messageHandlers?.hj_VideoInterface;
+	if(!android && !ios) return Promise.resolve(null);
+	return new Promise(function(resolve){
+		setTimeout(resolve, 3000, null); // App 未回覆
+		if(android){
+			android.onmessage = function(e){ resolve(e.data || null); };
+			android.postMessage("clipboard");
+		}
+		else ios.postMessage("clipboard").then(resolve, function(){ resolve(null); });
+	}).catch(function(){ return null; });
+}
 function YoutubeURLparser(url){
 	var match = (url||"").match(/^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|shorts\/|live\/|watch\?v=|\&v=)([^#\&\?]*).*/);
-	return (match && match[2].length==11) ? match[2] : false;
+	return (match && /^[\w-]{11}$/.test(match[2])) ? match[2] : false; // 只收合法字元，免得插入 HTML 時被注入
 }
 
 // 日記內文
