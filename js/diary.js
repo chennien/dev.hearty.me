@@ -3653,6 +3653,8 @@ function hj_video(action, yt){
 				var id = YoutubeURLparser(url);
 				if(!id || !$input.is(":visible") || id==YoutubeURLparser($input.val()) || id==$pic.children("#youtube").data("youtube")) return;
 
+				$(".alertify-button-cancel").trigger("click"); // 先關掉網址框，否則預覽框會排在後面 (取消不會觸發網址框的 callback)
+
 				var t = hj_video("get_title", id);
 				alertify.set({labels: {ok: _h("e-video-13"), cancel: _h("e-no-0")}, buttonReverse: false});
 				alertify.confirm(
