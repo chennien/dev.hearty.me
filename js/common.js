@@ -1130,7 +1130,9 @@ function hj_fcm_init(onfinish, force){
 			type: "fid",
 			old_fcmtoken: old_token || "",
 			on_mobile: +is_touch_device()
-		}).done(() => {
+		}).done((r) => {
+			// 伺服器一律回 HTTP 200，寫入失敗時回 {"Status":0}：要 Status 為 1 才記錄（失敗時下次載入頁面重傳）
+			if(!r || r.Status!=1) return;
 			hj_fcm_ls(HJ_FCM_UPLOADED, key);
 			if(old_token && hj_fcm_ls(HJ_FCM_MIGRATED)===old_token) hj_fcm_ls(HJ_FCM_MIGRATED, "1");
 		}).then(onfinish).fail(onfinish);
