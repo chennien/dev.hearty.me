@@ -934,7 +934,9 @@ function get_app(os, cp){
 var HJ_FCM_VAPID_KEY = "BJGwjWY6MviBp3gKYq8yjJ7LQT-TUBfWphAMmq3biKDqINUv1s6l_qkvyEqF27ox3sxOoJCO_B7VDFS2qtYqozk";
 // 推播改以 Firebase Installation ID（FID）註冊：compat SDK 沒有 register()，messaging 改用 modular SDK（版本與 compat 一致）。
 // 另建 modular app（與 compat 為不同 registry，沿用預設名稱與同一份設定，FID 與 compat 共用 IndexedDB 的同一筆 installation）
-var HJ_FCM_SDK = "https://www.gstatic.com/firebasejs/13.2.0/", hj_fcm_promise;
+// localStorage：HJ_FCM_MIGRATED 舊 token 遷移狀態；HJ_FCM_UPLOADED 最近一次成功上傳的「FID|帳號|週期」，每 HJ_FCM_REUPLOAD 重傳一次
+var HJ_FCM_SDK = "https://www.gstatic.com/firebasejs/13.2.0/", hj_fcm_promise,
+	HJ_FCM_MIGRATED = "hearty_fcm_fid", HJ_FCM_UPLOADED = "hearty_fcm_uploaded", HJ_FCM_REUPLOAD = 7*24*60*60*1000;
 function hj_fcm_messaging(){
 	if(!hj_fcm_promise){
 		hj_fcm_promise = Promise.all([
@@ -1063,55 +1065,74 @@ function hj_fcm_init(onfinish, force){
 }
 	// 以 FID 向 FCM 註冊並上傳（FID 輪替由 SDK 於 register() 時處理，經 onRegistered 送來）
 	function hj_fcm_fid_register(onfinish){
-		let finished = false, finish = function(){
+		let finished = false, timer, finish = function(){
 			if(finished) return;
 			finished = true;
+			clearTimeout(timer);
 			onfinish();
 		};
+		// onRegistered 遲遲未回呼時不卡住呼叫端
+		timer = setTimeout(finish, 8000);
 		hj_fcm_legacy_token().then((old_token) => {
 			return hj_fcm_messaging().then(({fm, m}) => {
 				let uploaded = false, unsubscribe = fm.onRegistered(m, (fid) => {
 					if(uploaded || !fid) return;
 					uploaded = true;
 					unsubscribe();
+					// 同一 FID、同一帳號 7 天內上傳過且沒有舊 token 要作廢：不重傳（每次載入頁面都會觸發）
+					if(!old_token && hj_fcm_ls(HJ_FCM_UPLOADED)==fid+"|"+(window.hj_username || "")+"|"+Math.floor(Date.now()/HJ_FCM_REUPLOAD)){
+						finish();
+						return;
+					}
 					hj_fcm_register(fid, old_token, finish);
 				});
 				return fm.register(m, {vapidKey: HJ_FCM_VAPID_KEY});
 			});
-		}).catch(() => {
-			finish();
-		});
-		// onRegistered 遲遲未回呼時不卡住呼叫端
-		setTimeout(finish, 8000);
+		}).catch(finish);
+	}
+
+	// localStorage 讀寫（無痕模式等無法使用時回傳 null、不寫入）
+	function hj_fcm_ls(key, value){
+		try{
+			if(value===undefined) return localStorage.getItem(key);
+			localStorage.setItem(key, value);
+		}
+		catch(e){}
+		return null;
 	}
 
 	// 改用 FID 前的 FCM token：第一次遷移時取出後 deleteToken() 在 FCM 端作廢（topic 與個別推播都不會重複），
-	// 並交給伺服器（old_fcmtoken）標記 revoked。完成後記錄 localStorage，之後不再呼叫 token API
+	// 並交給伺服器（old_fcmtoken）標記 revoked。HJ_FCM_MIGRATED 為 "1" 表示已完成，其他值為已在 FCM 端作廢、
+	// 但伺服器還沒確認的舊 token（上傳成功才改成 "1"）；取不到 token（離線等）時不記錄，下次重試
 	function hj_fcm_legacy_token(){
-		const bucket = "hearty_fcm_fid";
-		try{
-			if(localStorage.getItem(bucket)) return Promise.resolve("");
-		}
-		catch(e){
-			return Promise.resolve("");
-		}
+		let state = hj_fcm_ls(HJ_FCM_MIGRATED);
+		if(state) return Promise.resolve(state==="1" ? "" : state);
 		let m = firebase.messaging();
 		return m.getToken({vapidKey: HJ_FCM_VAPID_KEY}).then((token) => {
-			return m.deleteToken().then(() => token, () => token);
-		}).catch(() => "").then((token) => {
-			try{localStorage.setItem(bucket, 1);}catch(e){}
-			return token || "";
-		});
+			if(!token){
+				hj_fcm_ls(HJ_FCM_MIGRATED, "1");
+				return "";
+			}
+			// 作廢失敗時不記錄：伺服器仍會標記 revoked，下次再試 deleteToken()
+			return m.deleteToken().then(() => {
+				hj_fcm_ls(HJ_FCM_MIGRATED, token);
+				return token;
+			}, () => token);
+		}).catch(() => "");
 	}
 
 	function hj_fcm_register(fid, old_token, onfinish){
 		console.log("FCM FID: "+fid);
+		let key = fid+"|"+(window.hj_username || "")+"|"+Math.floor(Date.now()/HJ_FCM_REUPLOAD);
 		return hj_update({
-			action: "fcm_register", 
-			fcmtoken: fid, 
-			type: "fid", 
-			old_fcmtoken: old_token || "", 
+			action: "fcm_register",
+			fcmtoken: fid,
+			type: "fid",
+			old_fcmtoken: old_token || "",
 			on_mobile: +is_touch_device()
+		}).done(() => {
+			hj_fcm_ls(HJ_FCM_UPLOADED, key);
+			if(old_token && hj_fcm_ls(HJ_FCM_MIGRATED)===old_token) hj_fcm_ls(HJ_FCM_MIGRATED, "1");
 		}).then(onfinish).fail(onfinish);
 	}
 
