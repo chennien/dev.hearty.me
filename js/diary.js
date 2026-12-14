@@ -4842,8 +4842,8 @@ function screenlock(action, para){
 				alertify_input_custom({
 					type: "password", 
 					placeholder: "🔒 "+_h("e-pincode-2"), 
-					autocomplete: "new-password", 
-					minlength: 4, 
+					autocomplete: "off", // Pin 碼或帳號密碼皆可，不自動填入，也不建議強密碼
+					minlength: 4,
 					maxlength: 20
 				}, {
 					"letter-spacing": "3px"
