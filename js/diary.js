@@ -2658,7 +2658,7 @@ function post_privacy_toggle(privacy, published){
 function hj_native_share(){
 	var url = $(".share .sharable_url input").val() || location.href.replace(location.hostname, "o.hearty.me");
 
-	if(/iOS|Android/i.test(check_hjapp())){
+	if(hj_native_app()){
 		location.assign(
 			"//hearty.me/wv?s="+encodeURIComponent(url.replace(/(^\w+:|^)\/\//, ""))
 		);
@@ -3122,7 +3122,7 @@ function hj_preview(o, url){
 
 	url = url || "";
 
-	if(/iOS|Android/i.test(check_hjapp())){
+	if(hj_native_app()){
 		open_url(url || default_link); return;
 	}
 	else if(!$p.length){
@@ -4296,7 +4296,7 @@ function post_revise(retry){
 					async: true
 				}).always(function(){
 					// App 內：解除推播與帳號的綁定並清網頁快取
-					if(/iOS|Android/i.test(check_hjapp())) location.assign("//hearty.me/wv?r=pushunregister&clearcache");
+					if(hj_native_app()) location.assign("//hearty.me/wv?r=pushunregister&clearcache");
 				});
 			});
 

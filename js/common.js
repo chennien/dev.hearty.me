@@ -72,6 +72,14 @@ function check_hjapp(app){
 	return app==null ? a : app==a;
 }
 
+// 具原生橋接 (wv? 指令、推播、分享) 的 App：iOS、Android，以及 Mac Catalyst 版 macOS App (>= 2.612，與 iOS 共用版號)；
+// 舊版 macOS App (2.0.x／2.1.x) 沒有橋接，不算
+function hj_native_app(){
+	let app = check_hjapp();
+	if(app=="iOS" || app=="Android") return true;
+	return app=="macOS" && hj_version_gte(hj_app_version(), "2.612");
+}
+
 // PWA, including: chromeless shortcuts & UWP on Microsoft Store
 function check_hjpwa(){
 	return matchMedia("(display-mode:standalone)").matches;
@@ -1004,7 +1012,7 @@ function hj_app_push_due(){
 function hj_fcm_init(onfinish, force){
 	onfinish = onfinish || function(){};
 
-	if(/iOS|Android/i.test(check_hjapp())){
+	if(hj_native_app()){
 		// App 每次收到都會照實詢問通知權限（未授權或通知被關閉時跳系統對話框或引導至設定），由網頁端避免重複打擾：
 		// 自動觸發（如每次打開通知面板）時，同一帳號 2 天內只呼叫一次；換帳號時照常呼叫，以重新綁定推播
 		if(!force && !hj_app_push_due()){
@@ -1273,9 +1281,9 @@ if(navigator.permissions && navigator.permissions.query && navigator.geolocation
 	}).catch($.noop);
 
 // Passkey (plans/passkey-web.md)：登入頁、帳號頁共用；App 原生橋接也集中在這裡
-// 手機 App 版號 (Hearty_iOS/2.5.11.8.1)，非 App 回傳空字串
+// App 版號 (Hearty_iOS/2.5.11.8.1、Hearty_macOS/2.612.25.1)，非 App 回傳空字串
 function hj_app_version(){
-	let m = (navigator.userAgent || "").match(/Hearty_(?:iOS|Android)\/([\d.]+)/);
+	let m = (navigator.userAgent || "").match(/Hearty_(?:iOS|Android|macOS)\/([\d.]+)/);
 	return m ? m[1] : "";
 }
 // 版號逐段比較數字 (2.5.11.8.1 < 2.6 <= 2.6.0.1 < 2.10)
@@ -1294,11 +1302,8 @@ function hj_passkey_bridge(){
 	if(a && typeof a.postMessage=="function") return a;
 	return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hj_PasskeyInterface) || null;
 }
-// 是否可使用 Passkey：手機 App 須 >= 2.611.15 (版號格式 2.YMM.DD；2.611.15 起內建 Passkey 橋接)；macOS App 暫不支援
+// 是否可使用 Passkey：所有 App 皆已強制更新為內建 Passkey 橋接，不分平台與版本
 function hj_passkey_supported(){
-	let app = check_hjapp();
-	if(app=="macOS") return false;
-	if(app && !hj_version_gte(hj_app_version(), "2.611.15")) return false;
 	return !!hj_passkey_bridge() || !!window.PublicKeyCredential;
 }
 // 支援自動填入 (Conditional UI)：瀏覽器與 App 皆由 isConditionalMediationAvailable() 判斷
