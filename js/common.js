@@ -1281,9 +1281,9 @@ if(navigator.permissions && navigator.permissions.query && navigator.geolocation
 	}).catch($.noop);
 
 // Passkey (plans/passkey-web.md)：登入頁、帳號頁共用；App 原生橋接也集中在這裡
-// App 版號 (Hearty_iOS/2.5.11.8.1、Hearty_macOS/2.612.25.1)，非 App 回傳空字串
+// App 版號 (Hearty_iOS/2.5.11.8.1、Hearty_macOS/2.612.25.1、官網 dmg 版 Hearty_macOS_dmg/2.612.25.1)，非 App 回傳空字串
 function hj_app_version(){
-	let m = (navigator.userAgent || "").match(/Hearty_(?:iOS|Android|macOS)\/([\d.]+)/);
+	let m = (navigator.userAgent || "").match(/Hearty_(?:iOS|Android|macOS(?:_dmg)?)\/([\d.]+)/);
 	return m ? m[1] : "";
 }
 // 版號逐段比較數字 (2.5.11.8.1 < 2.6 <= 2.6.0.1 < 2.10)
