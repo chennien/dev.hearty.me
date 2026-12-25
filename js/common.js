@@ -1456,7 +1456,7 @@ function hj_passkey_signal(method, data){
 
 // App 生物辨識鎖橋接 (hj_AppLockInterface)：App 注入才有，舊版 App、網頁、macOS App 沒有
 // 送出 {command:"status"|"enable"|"disable"|"lock", callbackId}
-// 回覆 {callbackId, ok, enabled, available, type:"faceID"|"touchID"|"opticID"|"biometric"|"passcode"|"none", canLock?, error?}
+// 回覆 {callbackId, ok, enabled, available, type:"faceID"|"touchID"|"opticID"|"biometric"|"passcode"|"windowsHello"|"none", canLock?, error?}
 // - Android：postMessage 須傳字串，回覆經 hj_AppLockInterface.onmessage
 // - iOS：WKScriptMessageHandlerWithReply，postMessage 回傳 Promise
 // - canLock：App 支援 lock 指令；沒有此欄位的舊版 App 一律視為沒有 App 鎖 (applock_status 回 null)
@@ -1509,8 +1509,8 @@ function applock_status(){
 		return r.ok && r.canLock ? r : null;
 	});
 }
-// 解鎖方式名稱 (a-applock-5～9)，用於 %t
+// 解鎖方式名稱 (a-applock-5～9、13)，用於 %t
 function applock_type_name(r){
-	let type = {faceID: 5, touchID: 6, opticID: 7, biometric: 8, passcode: 9}[r.type];
+	let type = {faceID: 5, touchID: 6, opticID: 7, biometric: 8, passcode: 9, windowsHello: 13}[r.type];
 	return type ? _h("a-applock-"+type) : "";
 }

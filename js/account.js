@@ -1178,7 +1178,8 @@ function applock_init(){
 	function applock_render(r){
 		let t = applock_type_name(r);
 		$("#applock_on").prop("checked", !!r.enabled);
-		$("[data-applock-label]").text(t ? _h("a-applock-1", {"%t": t}) : _h("a-applock-0"));
+		// Windows Hello 選項較多，用獨立的短字串，避免文字過長
+		$("[data-applock-label]").text(r.type=="windowsHello" ? _h("a-applock-14") : t ? _h("a-applock-1", {"%t": t}) : _h("a-applock-0"));
 	}
 // 勾選：App 先驗證，通過才開啟；取消勾選：直接關閉
 function applock_edit(el){
