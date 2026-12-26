@@ -5579,16 +5579,9 @@ function hj_screenshot(){
 		});
 		// $pg.removeClass("scroll-smoothly").scrollTop(0).scrollLeft(0).addClass("scroll-smoothly");
 
-		$e.removeClass("editor_margin_bottom").attr("data-screenshoted", "");
+		$e.removeClass("editor_margin_bottom");
 		$pg.find(".frame .far").hide();
 		$d.attr("data-screenshoted", "");
-
-	// 取得適配 html2canvas 的高度
-	var d = {
-		width: $d.get(0)?.scrollWidth+20, 
-		height: $d.get(0)?.scrollHeight
-	};
-	$e.removeAttr("data-screenshoted");
 
 	// 圖片透過 CORS Proxy
 	$d.find("#youtube,.sticker_img").each(function(){
@@ -5602,8 +5595,15 @@ function hj_screenshot(){
 		window.html2canvas($d.get(0), {
 			useCORS: true, 
 			scale: window.devicePixelRatio, 
-			width: d["width"], 
-			height: d["height"]
+			width: $d.get(0).scrollWidth, 
+			// 只調整 html2canvas 的複製文件，不影響畫面
+			onclone: function(doc, el){
+				// 取消書本的 3D 透視：html2canvas 依放大後的座標繪製（約 1.1 倍），會超出畫布而裁掉右側與底部
+				$(el).closest(".bk-list").css("perspective", "none");
+				$(el).css({padding: ".5em 0 2em", height: "auto"}) // 圖片滿版
+					.find("#editor").css("margin-right", ".5em"); // 文字左右留白對稱
+				$(el).css("height", el.scrollHeight); // 含超出內文的貼紙；未指定 height 時，畫布以此為高
+			}
 		}).then(function(c){
 			var b64 = c.toDataURL("image/png"), 
 				subject = $pg.find("#subject").text();
