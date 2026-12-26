@@ -5581,7 +5581,10 @@ function hj_screenshot(){
 
 		$e.removeClass("editor_margin_bottom");
 		$pg.find(".frame .far").hide();
-		$d.attr("data-screenshoted", "");
+		// 匯出版面須設在實際頁面，不可只在 onclone 改寬度：html2canvas 會把偽元素（照片的白色遮罩）
+		// 的寬高固定為實際頁面的 px，兩邊寬度不同就會位移
+		$d.attr("data-screenshoted", "").css("padding", ".5em 0 2em") // 圖片滿版
+			.find("#editor").css("margin-right", ".5em"); // 文字左右留白對稱
 
 	// 圖片透過 CORS Proxy
 	$d.find("#youtube,.sticker_img").each(function(){
@@ -5600,8 +5603,7 @@ function hj_screenshot(){
 			onclone: function(doc, el){
 				// 取消書本的 3D 透視：html2canvas 依放大後的座標繪製（約 1.1 倍），會超出畫布而裁掉右側與底部
 				$(el).closest(".bk-list").css("perspective", "none");
-				$(el).css({padding: ".5em 0 2em", height: "auto"}) // 圖片滿版
-					.find("#editor").css("margin-right", ".5em"); // 文字左右留白對稱
+				$(el).css("height", "auto");
 				$(el).css("height", el.scrollHeight); // 含超出內文的貼紙；未指定 height 時，畫布以此為高
 			}
 		}).then(function(c){
@@ -5620,7 +5622,8 @@ function hj_screenshot(){
 			}).appendTo($ss).get(0)?.click();
 
 			// Resume
-			$d.removeAttr("data-screenshoted");
+			$d.removeAttr("data-screenshoted").css("padding", "")
+				.find("#editor").css("margin-right", "");
 			$e.addClass("editor_margin_bottom");
 			$pg.find(".frame .far").show();
 
